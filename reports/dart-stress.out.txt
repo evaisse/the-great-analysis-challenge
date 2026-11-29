@@ -1,13 +1,13 @@
 ================================================================================
 CHESS ENGINE PERFORMANCE TEST REPORT
-Generated: 2026-11-22T06:07:44.474Z
+Generated: 2026-11-29T06:07:34.098Z
 ================================================================================
 
 PERFORMANCE SUMMARY
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Language     Status     TOKENS     LOC      make build         make analyze       make test          make test-chess-engine    make test score  make test-ce score
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-dart         completed  31424      5006     656ms, - MB        306ms, - MB        713ms, - MB        20.2s, - MB               1/1              26/26             
+dart         completed  31424      5006     426ms, - MB        213ms, - MB        464ms, - MB        19.6s, - MB               1/1              26/26             
 
 ============================================================
 DETAILED RESULTS: DART
@@ -17,10 +17,10 @@ Track: v2-full
 Profile: full
 Status: completed
 Timings:
-  - image_build_seconds: 14s
-  - build_seconds: 656ms
-  - analyze_seconds: 306ms
-  - test_seconds: 713ms
-  - test_chess_engine_seconds: 20.2s
-  - test_v2_full_seconds: 20.2s
+  - image_build_seconds: 11.5s
+  - build_seconds: 426ms
+  - analyze_seconds: 213ms
+  - test_seconds: 464ms
+  - test_chess_engine_seconds: 19.6s
+  - test_v2_full_seconds: 19.6s
 Metrics: TOKENS=31,424, LOC=5,006
