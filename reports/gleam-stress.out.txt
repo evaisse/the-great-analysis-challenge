@@ -1,13 +1,13 @@
 ================================================================================
 CHESS ENGINE PERFORMANCE TEST REPORT
-Generated: 2026-11-29T06:07:49.388Z
+Generated: 2026-12-06T06:07:35.937Z
 ================================================================================
 
 PERFORMANCE SUMMARY
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Language     Status     TOKENS     LOC      make build         make analyze       make test          make test-chess-engine    make test score  make test-ce score
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-gleam        failed     44372      4275     225ms, - MB        310ms, - MB        446ms, - MB        20.1s, - MB               1/1              20/26             
+gleam        failed     44372      4275     247ms, - MB        357ms, - MB        513ms, - MB        19.9s, - MB               1/1              20/26             
 
 ============================================================
 DETAILED RESULTS: GLEAM
@@ -20,10 +20,10 @@ Errors:
   - track v2-full suite failed: 20/26 checks passed
   - track v2-full failing checks: Draws Command, Draws Repetition Detection, Draws Fifty Move Detection, History Command, History After Move, History After Undo
 Timings:
-  - image_build_seconds: 25.6s
-  - build_seconds: 225ms
-  - analyze_seconds: 310ms
-  - test_seconds: 446ms
-  - test_chess_engine_seconds: 20.1s
-  - test_v2_full_seconds: 20.1s
+  - image_build_seconds: 20s
+  - build_seconds: 247ms
+  - analyze_seconds: 357ms
+  - test_seconds: 513ms
+  - test_chess_engine_seconds: 19.9s
+  - test_v2_full_seconds: 19.9s
 Metrics: TOKENS=44,372, LOC=4,275

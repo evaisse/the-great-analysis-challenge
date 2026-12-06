@@ -1,13 +1,13 @@
 ================================================================================
 CHESS ENGINE PERFORMANCE TEST REPORT
-Generated: 2026-11-29T06:08:38.200Z
+Generated: 2026-12-06T06:08:20.036Z
 ================================================================================
 
 PERFORMANCE SUMMARY
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Language     Status     TOKENS     LOC      make build         make analyze       make test          make test-chess-engine    make test score  make test-ce score
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-crystal      completed  19116      3308     1.7s, - MB         217ms, - MB        4.9s, - MB         19.4s, - MB               1/1              27/27             
+crystal      completed  19116      3308     1.2s, - MB         140ms, - MB        3.5s, - MB         19s, - MB                 1/1              27/27             
 
 ============================================================
 DETAILED RESULTS: CRYSTAL
@@ -17,10 +17,10 @@ Track: v1
 Profile: quick
 Status: completed
 Timings:
-  - image_build_seconds: 24.3s
-  - build_seconds: 1.7s
-  - analyze_seconds: 217ms
-  - test_seconds: 4.9s
-  - test_chess_engine_seconds: 19.4s
-  - test_v1_seconds: 19.4s
+  - image_build_seconds: 20.3s
+  - build_seconds: 1.2s
+  - analyze_seconds: 140ms
+  - test_seconds: 3.5s
+  - test_chess_engine_seconds: 19s
+  - test_v1_seconds: 19s
 Metrics: TOKENS=19,116, LOC=3,308
