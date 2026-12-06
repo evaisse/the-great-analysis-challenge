@@ -1,13 +1,13 @@
 ================================================================================
 CHESS ENGINE PERFORMANCE TEST REPORT
-Generated: 2026-11-29T06:08:56.434Z
+Generated: 2026-12-06T06:09:28.089Z
 ================================================================================
 
 PERFORMANCE SUMMARY
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Language     Status     TOKENS     LOC      make build         make analyze       make test          make test-chess-engine    make test score  make test-ce score
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-swift        completed  12470      1506     8.2s, - MB         7.7s, - MB         10.4s, - MB        19.3s, - MB               1/1              26/26             
+swift        completed  12470      1506     7.9s, - MB         6.1s, - MB         8.3s, - MB         18.9s, - MB               1/1              26/26             
 
 ============================================================
 DETAILED RESULTS: SWIFT
@@ -17,10 +17,10 @@ Track: v2-full
 Profile: full
 Status: completed
 Timings:
-  - image_build_seconds: 48.5s
-  - build_seconds: 8.2s
-  - analyze_seconds: 7.7s
-  - test_seconds: 10.4s
-  - test_chess_engine_seconds: 19.3s
-  - test_v2_full_seconds: 19.3s
+  - image_build_seconds: 58.1s
+  - build_seconds: 7.9s
+  - analyze_seconds: 6.1s
+  - test_seconds: 8.3s
+  - test_chess_engine_seconds: 18.9s
+  - test_v2_full_seconds: 18.9s
 Metrics: TOKENS=12,470, LOC=1,506
