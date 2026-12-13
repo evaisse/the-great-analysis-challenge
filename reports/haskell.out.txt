@@ -1,13 +1,13 @@
 ================================================================================
 CHESS ENGINE PERFORMANCE TEST REPORT
-Generated: 2026-12-06T06:08:23.032Z
+Generated: 2026-12-13T06:09:26.493Z
 ================================================================================
 
 PERFORMANCE SUMMARY
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Language     Status     TOKENS     LOC      make build         make analyze       make test          make test-chess-engine    make test score  make test-ce score
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-haskell      completed  17541      2312     355ms, - MB        550ms, - MB        212ms, - MB        21.9s, - MB               1/1              27/27             
+haskell      completed  17541      2312     354ms, - MB        560ms, - MB        219ms, - MB        21.4s, - MB               1/1              27/27             
 
 ============================================================
 DETAILED RESULTS: HASKELL
@@ -17,10 +17,10 @@ Track: v1
 Profile: quick
 Status: completed
 Timings:
-  - image_build_seconds: 22.6s
-  - build_seconds: 355ms
-  - analyze_seconds: 550ms
-  - test_seconds: 212ms
-  - test_chess_engine_seconds: 21.9s
-  - test_v1_seconds: 21.9s
+  - image_build_seconds: 28.2s
+  - build_seconds: 354ms
+  - analyze_seconds: 560ms
+  - test_seconds: 219ms
+  - test_chess_engine_seconds: 21.4s
+  - test_v1_seconds: 21.4s
 Metrics: TOKENS=17,541, LOC=2,312
