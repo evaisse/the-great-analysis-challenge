@@ -19,6 +19,7 @@ All implementations target parity for core features: `perft`, `fen`, `ai`, `cast
 <!-- status-table-start -->
 | Language | Complexity | LOC | make build | make analyze | make test | make test-chess-engine | Features |
 |----------|------------|-----|------------|--------------|-----------|------------------------|----------|
+| 🌀 Bend | [-](implementations/bend/src/chess.bend) | 1,398 | - | - | - | - | 🟡 6/9 |
 | 📦 C | [7,151.5](implementations/c/src/chess.c) | 2,406 | 680ms, - MB | 145ms, - MB | 670ms, - MB | 18.2s, - MB | 🟢 9/9 |
 | 💠 Crystal | [8,040.5](implementations/crystal/src/chess_engine.cr) | 3,308 | 1.6s, - MB | 182ms, - MB | 4.6s, - MB | 18.8s, - MB | 🟢 9/9 |
 | 🎯 Dart | [15,055.25](implementations/dart/bin/main.dart) | 5,006 | 482ms, - MB | 197ms, - MB | 503ms, - MB | 20.1s, - MB | 🟡 9/9 |
