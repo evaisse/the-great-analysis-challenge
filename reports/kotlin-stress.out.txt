@@ -1,13 +1,13 @@
 ================================================================================
 CHESS ENGINE PERFORMANCE TEST REPORT
-Generated: 2026-12-06T06:08:01.303Z
+Generated: 2026-12-13T06:08:51.521Z
 ================================================================================
 
 PERFORMANCE SUMMARY
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Language     Status     TOKENS     LOC      make build         make analyze       make test          make test-chess-engine    make test score  make test-ce score
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-kotlin       completed  13402      1974     9.5s, - MB         9.3s, - MB         241ms, - MB        19.8s, - MB               1/1              26/26             
+kotlin       completed  13402      1974     9s, - MB           8.6s, - MB         252ms, - MB        19s, - MB                 1/1              26/26             
 
 ============================================================
 DETAILED RESULTS: KOTLIN
@@ -17,10 +17,10 @@ Track: v2-full
 Profile: full
 Status: completed
 Timings:
-  - image_build_seconds: 18.6s
-  - build_seconds: 9.5s
-  - analyze_seconds: 9.3s
-  - test_seconds: 241ms
-  - test_chess_engine_seconds: 19.8s
-  - test_v2_full_seconds: 19.8s
+  - image_build_seconds: 18.8s
+  - build_seconds: 9s
+  - analyze_seconds: 8.6s
+  - test_seconds: 252ms
+  - test_chess_engine_seconds: 19s
+  - test_v2_full_seconds: 19s
 Metrics: TOKENS=13,402, LOC=1,974
