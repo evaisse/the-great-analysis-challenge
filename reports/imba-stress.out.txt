@@ -1,13 +1,13 @@
 ================================================================================
 CHESS ENGINE PERFORMANCE TEST REPORT
-Generated: 2026-12-13T06:08:20.824Z
+Generated: 2026-12-20T06:06:35.758Z
 ================================================================================
 
 PERFORMANCE SUMMARY
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Language     Status     TOKENS     LOC      make build         make analyze       make test          make test-chess-engine    make test score  make test-ce score
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-imba         completed  13981      1708     435ms, - MB        406ms, - MB        198ms, - MB        19.2s, - MB               1/1              26/26             
+imba         completed  13981      1708     389ms, - MB        369ms, - MB        166ms, - MB        19.9s, - MB               1/1              26/26             
 
 ============================================================
 DETAILED RESULTS: IMBA
@@ -17,10 +17,10 @@ Track: v2-full
 Profile: full
 Status: completed
 Timings:
-  - image_build_seconds: 4.6s
-  - build_seconds: 435ms
-  - analyze_seconds: 406ms
-  - test_seconds: 198ms
-  - test_chess_engine_seconds: 19.2s
-  - test_v2_full_seconds: 19.2s
+  - image_build_seconds: 5.2s
+  - build_seconds: 389ms
+  - analyze_seconds: 369ms
+  - test_seconds: 166ms
+  - test_chess_engine_seconds: 19.9s
+  - test_v2_full_seconds: 19.9s
 Metrics: TOKENS=13,981, LOC=1,708

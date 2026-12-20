@@ -1,13 +1,13 @@
 ================================================================================
 CHESS ENGINE PERFORMANCE TEST REPORT
-Generated: 2026-12-13T06:08:31.448Z
+Generated: 2026-12-20T06:06:56.619Z
 ================================================================================
 
 PERFORMANCE SUMMARY
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Language     Status     TOKENS     LOC      make build         make analyze       make test          make test-chess-engine    make test score  make test-ce score
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-rust         completed  19194      2834     271ms, - MB        622ms, - MB        846ms, - MB        19s, - MB                 1/1              26/26             
+rust         completed  19194      2834     159ms, - MB        409ms, - MB        558ms, - MB        19s, - MB                 1/1              26/26             
 
 ============================================================
 DETAILED RESULTS: RUST
@@ -17,10 +17,10 @@ Track: v2-full
 Profile: full
 Status: completed
 Timings:
-  - image_build_seconds: 14.1s
-  - build_seconds: 271ms
-  - analyze_seconds: 622ms
-  - test_seconds: 846ms
+  - image_build_seconds: 13s
+  - build_seconds: 159ms
+  - analyze_seconds: 409ms
+  - test_seconds: 558ms
   - test_chess_engine_seconds: 19s
   - test_v2_full_seconds: 19s
 Metrics: TOKENS=19,194, LOC=2,834

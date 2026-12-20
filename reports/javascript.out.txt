@@ -1,13 +1,13 @@
 ================================================================================
 CHESS ENGINE PERFORMANCE TEST REPORT
-Generated: 2026-12-13T06:09:07.542Z
+Generated: 2026-12-20T06:07:48.199Z
 ================================================================================
 
 PERFORMANCE SUMMARY
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Language     Status     TOKENS     LOC      make build         make analyze       make test          make test-chess-engine    make test score  make test-ce score
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-javascript   completed  11914      1602     <1ms, - MB         162ms, - MB        174ms, - MB        32.6s, - MB               1/1              27/27             
+javascript   completed  11914      1602     <1ms, - MB         249ms, - MB        283ms, - MB        40s, - MB                 1/1              27/27             
 
 ============================================================
 DETAILED RESULTS: JAVASCRIPT
@@ -17,10 +17,10 @@ Track: v1
 Profile: quick
 Status: completed
 Timings:
-  - image_build_seconds: 2.8s
+  - image_build_seconds: 2.2s
   - build_seconds: <1ms
-  - analyze_seconds: 162ms
-  - test_seconds: 174ms
-  - test_chess_engine_seconds: 32.6s
-  - test_v1_seconds: 32.6s
+  - analyze_seconds: 249ms
+  - test_seconds: 283ms
+  - test_chess_engine_seconds: 40s
+  - test_v1_seconds: 40s
 Metrics: TOKENS=11,914, LOC=1,602

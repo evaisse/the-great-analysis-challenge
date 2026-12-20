@@ -32,12 +32,12 @@
   "track": "v1",
   "profile": "quick",
   "timings": {
-    "image_build_seconds": 20.551178161,
-    "build_seconds": 0.443499485,
-    "analyze_seconds": 0.705941695,
-    "test_seconds": 0.442805228,
-    "test_chess_engine_seconds": 20.426143289,
-    "test_v1_seconds": 20.426143289
+    "image_build_seconds": 23.979020433,
+    "build_seconds": 0.958428645,
+    "analyze_seconds": 0.939778318,
+    "test_seconds": 0.703902937,
+    "test_chess_engine_seconds": 20.291834632,
+    "test_v1_seconds": 20.291834632
   },
   "memory": {
     "image": {
@@ -85,21 +85,21 @@
     "metric_version": "tokens-v2"
   },
   "normalized": {
-    "build_ms_per_kloc": 212.8116530710173,
-    "analyze_ms_per_kloc": 338.7436156429942,
-    "runtime_ms_per_kloc": 212.47851631477926
+    "build_ms_per_kloc": 459.8985820537428,
+    "analyze_ms_per_kloc": 450.94928886756236,
+    "runtime_ms_per_kloc": 337.76532485604605
   },
   "docker": {
     "image_build_success": true,
-    "image_build_time": 20.551178161,
+    "image_build_time": 23.979020433,
     "make_build_success": true,
-    "make_build_time": 0.443499485,
+    "make_build_time": 0.958428645,
     "make_analyze_success": true,
-    "make_analyze_time": 0.705941695,
+    "make_analyze_time": 0.939778318,
     "make_test_success": true,
-    "make_test_time": 0.442805228,
+    "make_test_time": 0.703902937,
     "test_chess_engine_success": true,
-    "test_chess_engine_time": 20.426143289
+    "test_chess_engine_time": 20.291834632
   },
   "task_results": {
     "make_build": true,
