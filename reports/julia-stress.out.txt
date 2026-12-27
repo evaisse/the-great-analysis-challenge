@@ -1,13 +1,13 @@
 ================================================================================
 CHESS ENGINE PERFORMANCE TEST REPORT
-Generated: 2026-12-20T06:07:02.807Z
+Generated: 2026-12-27T06:06:42.165Z
 ================================================================================
 
 PERFORMANCE SUMMARY
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Language     Status     TOKENS     LOC      make build         make analyze       make test          make test-chess-engine    make test score  make test-ce score
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-julia        completed  13680      2083     <1ms, - MB         1.1s, - MB         3.5s, - MB         23s, - MB                 1/1              26/26             
+julia        completed  13680      2083     <1ms, - MB         700ms, - MB        2.5s, - MB         22.8s, - MB               1/1              26/26             
 
 ============================================================
 DETAILED RESULTS: JULIA
@@ -17,10 +17,10 @@ Track: v2-full
 Profile: full
 Status: completed
 Timings:
-  - image_build_seconds: 9.5s
+  - image_build_seconds: 16.8s
   - build_seconds: <1ms
-  - analyze_seconds: 1.1s
-  - test_seconds: 3.5s
-  - test_chess_engine_seconds: 23s
-  - test_v2_full_seconds: 23s
+  - analyze_seconds: 700ms
+  - test_seconds: 2.5s
+  - test_chess_engine_seconds: 22.8s
+  - test_v2_full_seconds: 22.8s
 Metrics: TOKENS=13,680, LOC=2,083
