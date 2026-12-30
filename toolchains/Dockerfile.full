@@ -1,0 +1,7 @@
+ARG BASE=scratch
+FROM ${BASE}
+RUN --mount=type=bind,target=/opt/tgac/inputs bash /opt/tgac/inputs/packages.sh
+RUN --network=none --mount=type=bind,target=/opt/tgac/inputs \
+    --mount=type=tmpfs,target=/tmp bash /opt/tgac/inputs/install.sh
+ENV GOTOOLCHAIN=local GOPROXY=off CARGO_NET_OFFLINE=true
+WORKDIR /app

@@ -1,0 +1,4 @@
+go.tar.gz
+.build.*/
+__pycache__/
+.downloads/
