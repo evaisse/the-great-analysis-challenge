@@ -1,0 +1,32 @@
+namespace chess
+
+pub fn perft(mut b: Board, depth: u32) -> u64 {
+    if depth == 0u32 { return 1u64 }
+    let turn = b.turn
+    let moves = generate_legal_moves(mut b, turn)
+    if depth == 1u32 { return moves.len() }
+    let nodes = 0u64
+    for i in 0u64..moves.len() {
+        board_make_move(mut b, moves[i])
+        nodes += perft(mut b, depth - 1u32)
+        let _ = board_undo_move(mut b)
+    }
+    nodes
+}
+
+pub fn perft_divide(mut b: Board, depth: u32) -> Vec<(str, u64)> {
+    let results: Vec<(str, u64)> = Vec.new()
+    if depth == 0u32 { return results }
+    let turn = b.turn
+    let moves = generate_legal_moves(mut b, turn)
+    for i in 0u64..moves.len() {
+        let m = moves[i]
+        let name = move_to_algebraic(m)
+        board_make_move(mut b, m)
+        let count = if depth <= 1u32 { 1u64 } else { perft(mut b, depth - 1u32) }
+        let _ = board_undo_move(mut b)
+        results.push((name, count))
+    }
+    results.sort_by { a, c => a.0.cmp(c.0) }
+    results
+}

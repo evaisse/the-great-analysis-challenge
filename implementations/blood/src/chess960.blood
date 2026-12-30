@@ -1,0 +1,89 @@
+namespace chess
+
+pub fn chess960_back_rank(id: u64) -> [PieceType; 8] {
+    let n = id % 960u64
+    let rank: [PieceType; 8] = [.Empty; 8]
+
+    // Light-square bishop on b1, d1, f1, h1 (indices 1, 3, 5, 7).
+    let b1 = n % 4u64
+    let n2 = n / 4u64
+    rank[b1 * 2u64 + 1u64] = .Bishop
+
+    // Dark-square bishop on a1, c1, e1, g1 (indices 0, 2, 4, 6).
+    let b2 = n2 % 4u64
+    let n3 = n2 / 4u64
+    rank[b2 * 2u64] = .Bishop
+
+    // Queen on the q-th remaining empty square (0..5).
+    let q = n3 % 6u64
+    let n4 = n3 / 6u64
+    let empty_count = 0u64
+    for f in 0u64..8u64 {
+        if rank[f] == .Empty {
+            if empty_count == q {
+                rank[f] = .Queen
+                break
+            }
+            empty_count += 1u64
+        }
+    }
+
+    // Two knights on the 5 remaining empty squares using Scharnagl index 0..9.
+    let k1_idx = 0u64
+    let k2_idx = 1u64
+    match n4 {
+        0u64 => { k1_idx = 0u64; k2_idx = 1u64 },
+        1u64 => { k1_idx = 0u64; k2_idx = 2u64 },
+        2u64 => { k1_idx = 0u64; k2_idx = 3u64 },
+        3u64 => { k1_idx = 0u64; k2_idx = 4u64 },
+        4u64 => { k1_idx = 1u64; k2_idx = 2u64 },
+        5u64 => { k1_idx = 1u64; k2_idx = 3u64 },
+        6u64 => { k1_idx = 1u64; k2_idx = 4u64 },
+        7u64 => { k1_idx = 2u64; k2_idx = 3u64 },
+        8u64 => { k1_idx = 2u64; k2_idx = 4u64 },
+        _ => { k1_idx = 3u64; k2_idx = 4u64 },
+    }
+    let e5 = 0u64
+    for f in 0u64..8u64 {
+        if rank[f] == .Empty {
+            if e5 == k1_idx || e5 == k2_idx {
+                rank[f] = .Knight
+            }
+            e5 += 1u64
+        }
+    }
+
+    // Remaining 3 empty squares are Rook, King, Rook.
+    let e3 = 0u64
+    for f in 0u64..8u64 {
+        if rank[f] == .Empty {
+            if e3 == 1u64 {
+                rank[f] = .King
+            } else {
+                rank[f] = .Rook
+            }
+            e3 += 1u64
+        }
+    }
+    rank
+}
+
+pub fn board_setup_chess960(mut b: Board, id: u64) {
+    board_clear_all(mut b)
+    let back = chess960_back_rank(id)
+    for f in 0u64..8u64 {
+        b.squares[f] = make_piece(back[f], .White)
+        b.squares[8u64 + f] = make_piece(.Pawn, .White)
+        b.squares[48u64 + f] = make_piece(.Pawn, .Black)
+        b.squares[56u64 + f] = make_piece(back[f], .Black)
+    }
+    b.turn = .White
+    b.castling = castling_all()
+    b.en_passant = 0u8
+    b.has_en_passant = false
+    b.halfmove_clock = 0u32
+    b.fullmove_number = 1u32
+    b.history.clear()
+    b.position_hashes.clear()
+    b.zobrist_hash = compute_zobrist_hash(b)
+}

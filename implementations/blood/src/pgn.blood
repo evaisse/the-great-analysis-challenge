@@ -1,0 +1,413 @@
+namespace chess
+
+pub struct PgnMove {
+    san: str,
+    is_black: bool,
+    move_num: u32,
+    pre_comments: Vec<str>,
+    post_comments: Vec<str>,
+}
+
+pub struct PgnVariation {
+    anchor_index: u64,
+    moves: Vec<PgnMove>,
+}
+
+pub struct PgnState {
+    source: Option<str>,
+    headers: Vec<(str, str)>,
+    mainline: Vec<PgnMove>,
+    variations: Vec<PgnVariation>,
+    in_variation: bool,
+    active_variation: u64,
+    result: str,
+}
+
+pub fn pgn_new() -> PgnState {
+    PgnState {
+        source: .None,
+        headers: Vec.new(),
+        mainline: Vec.new(),
+        variations: Vec.new(),
+        in_variation: false,
+        active_variation: 0u64,
+        result: "*",
+    }
+}
+
+pub fn pgn_reset(mut pgn: PgnState) {
+    pgn.source = .None
+    pgn.headers.clear()
+    pgn.mainline.clear()
+    pgn.variations.clear()
+    pgn.in_variation = false
+    pgn.active_variation = 0u64
+    pgn.result = "*"
+}
+
+pub fn pgn_record_live_move(mut pgn: PgnState, san: str, is_black: bool, move_num: u32) {
+    let mv = PgnMove {
+        san: san.clone(),
+        is_black,
+        move_num,
+        pre_comments: Vec.new(),
+        post_comments: Vec.new(),
+    }
+    if pgn.in_variation && pgn.active_variation < pgn.variations.len() {
+        pgn.variations[pgn.active_variation].moves.push(mv)
+    } else {
+        pgn.mainline.push(mv)
+    }
+}
+
+pub fn pgn_add_comment(mut pgn: PgnState, comment: str) {
+    if pgn.in_variation && pgn.active_variation < pgn.variations.len() {
+        let var_len = pgn.variations[pgn.active_variation].moves.len()
+        if var_len > 0u64 {
+            pgn.variations[pgn.active_variation].moves[var_len - 1u64].post_comments.push(comment.clone())
+        }
+    } else {
+        let main_len = pgn.mainline.len()
+        if main_len > 0u64 {
+            pgn.mainline[main_len - 1u64].post_comments.push(comment.clone())
+        }
+    }
+}
+
+priv fn is_result_token(tok: str) -> bool {
+    tok == "1-0" || tok == "0-1" || tok == "1/2-1/2" || tok == "*"
+}
+
+priv fn is_move_number_token(tok: str) -> bool {
+    if tok.is_empty() { return false }
+    let first = tok.byte(0u64)
+    first >= '0' && first <= '9' && (tok.ends_with(".") || is_only_digits(tok))
+}
+
+priv fn is_only_digits(tok: str) -> bool {
+    for i in 0u64..tok.len() {
+        let c = tok.byte(i)
+        if c < '0' || c > '9' { return false }
+    }
+    true
+}
+
+priv fn parse_move_number(tok: str) -> u32 {
+    let n = 0u32
+    for i in 0u64..tok.len() {
+        let c = tok.byte(i)
+        if c >= '0' && c <= '9' {
+            n = n * 10u32 + (c - '0').to_u32()
+        } else {
+            break
+        }
+    }
+    if n == 0u32 { 1u32 } else { n }
+}
+
+pub fn pgn_load_text(mut pgn: PgnState, source: str, content: str) {
+    pgn_reset(mut pgn)
+    pgn.source = .Some(source.clone())
+
+    let movetext_buf = std.bytes.Bytes.with_capacity(content.len())
+    for line in content.lines() {
+        let trimmed = line.trim()
+        if trimmed.starts_with("[") && trimmed.ends_with("]") {
+            let inner = trimmed[1u64..trimmed.len() - 1u64]
+            let sp = try { std.text.split_once(inner, " ")? } catch {
+                std.NotFound {} => continue,
+            }
+            let key = sp.before.trim()
+            let raw_val = sp.after.trim()
+            let va = if raw_val.len() >= 2u64 && raw_val.starts_with("\"") && raw_val.ends_with("\"") { 1u64 } else { 0u64 }
+            let vb = if va == 1u64 { raw_val.len() - 1u64 } else { raw_val.len() }
+            let val = raw_val[va..vb].clone()
+            if key == "Result" {
+                pgn.result = val.clone()
+            }
+            pgn.headers.push((key.clone(), val))
+        } else if !trimmed.is_empty() {
+            movetext_buf.push_str(trimmed)
+            movetext_buf.push_byte(' ')
+        }
+    }
+
+    let text = movetext_buf.into_str_lossy()
+    let len = text.len()
+    let pending_comments: Vec<str> = Vec.new()
+    let cur_num = 1u32
+    let cur_black = false
+    let in_var = false
+    let var_moves: Vec<PgnMove> = Vec.new()
+    let var_anchor = 0u64
+    let var_num = 1u32
+    let var_black = false
+    let var_pending: Vec<str> = Vec.new()
+
+    loop (i: u64 = 0u64) {
+        if i >= len { break }
+        let ch = text.byte(i)
+        if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+            continue(i + 1u64)
+        }
+        if ch == '{' {
+            let j = i + 1u64
+            while j < len && text.byte(j) != '}' { j += 1u64 }
+            let ctext = text[i + 1u64..j].trim()
+            if in_var {
+                if var_moves.is_empty() {
+                    var_pending.push(ctext)
+                } else {
+                    let idx = var_moves.len() - 1u64
+                    var_moves[idx].post_comments.push(ctext)
+                }
+            } else {
+                if pgn.mainline.is_empty() {
+                    pending_comments.push(ctext)
+                } else {
+                    let idx = pgn.mainline.len() - 1u64
+                    pgn.mainline[idx].post_comments.push(ctext)
+                }
+            }
+            let next_i = if j < len { j + 1u64 } else { len }
+            continue(next_i)
+        }
+        if ch == '(' {
+            if !in_var {
+                in_var = true
+                var_moves = Vec.new()
+                var_pending = Vec.new()
+                var_anchor = if pgn.mainline.is_empty() { 0u64 } else { pgn.mainline.len() - 1u64 }
+                var_num = cur_num
+                var_black = cur_black
+            }
+            continue(i + 1u64)
+        }
+        if ch == ')' {
+            if in_var {
+                pgn.variations.push(PgnVariation { anchor_index: var_anchor, moves: var_moves })
+                var_moves = Vec.new()
+                in_var = false
+            }
+            continue(i + 1u64)
+        }
+
+        // Scan whitespace/delimiter-terminated token.
+        let j = i
+        while j < len {
+            let c = text.byte(j)
+            if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '{' || c == '(' || c == ')' {
+                break
+            }
+            j += 1u64
+        }
+        let tok = text[i..j].clone()
+        if !tok.is_empty() {
+            if is_result_token(tok) {
+                if !in_var {
+                    pgn.result = tok
+                }
+            } else if is_move_number_token(tok) {
+                let mn = parse_move_number(tok)
+                let blk = tok.contains("...")
+                if in_var {
+                    var_num = mn
+                    var_black = blk
+                } else {
+                    cur_num = mn
+                    cur_black = blk
+                }
+            } else if tok == "..." {
+                if in_var { var_black = true } else { cur_black = true }
+            } else if in_var {
+                var_moves.push(PgnMove {
+                    san: tok,
+                    is_black: var_black,
+                    move_num: var_num,
+                    pre_comments: var_pending,
+                    post_comments: Vec.new(),
+                })
+                var_pending = Vec.new()
+                if var_black {
+                    var_black = false
+                    var_num += 1u32
+                } else {
+                    var_black = true
+                }
+            } else {
+                pgn.mainline.push(PgnMove {
+                    san: tok,
+                    is_black: cur_black,
+                    move_num: cur_num,
+                    pre_comments: pending_comments,
+                    post_comments: Vec.new(),
+                })
+                pending_comments = Vec.new()
+                if cur_black {
+                    cur_black = false
+                    cur_num += 1u32
+                } else {
+                    cur_black = true
+                }
+            }
+        }
+        continue(j)
+    }
+}
+
+priv fn format_variation(mut buf: std.bytes.Bytes, v: PgnVariation) {
+    buf.push_str(" (")
+    for i in 0u64..v.moves.len() {
+        if i > 0u64 { buf.push_byte(' ') }
+        let m = v.moves.get_view(i)
+        if m is .Some(mv) {
+            for c in 0u64..mv.pre_comments.len() {
+                buf.push_byte('{')
+                buf.push_str(mv.pre_comments[c])
+                buf.push_str("} ")
+            }
+            if mv.is_black {
+                buf.push_u64(mv.move_num.to_u64())
+                buf.push_str("... ")
+            } else {
+                buf.push_u64(mv.move_num.to_u64())
+                buf.push_str(". ")
+            }
+            buf.push_str(mv.san)
+            for c in 0u64..mv.post_comments.len() {
+                buf.push_str(" {")
+                buf.push_str(mv.post_comments[c])
+                buf.push_byte('}')
+            }
+        }
+    }
+    buf.push_byte(')')
+}
+
+pub fn pgn_moves_line(pgn: PgnState) -> str {
+    let active: Vec<str> = Vec.new()
+    if pgn.in_variation && pgn.active_variation < pgn.variations.len() {
+        for i in 0u64..pgn.variations[pgn.active_variation].moves.len() {
+            active.push(pgn.variations[pgn.active_variation].moves[i].san.clone())
+        }
+    } else {
+        for i in 0u64..pgn.mainline.len() {
+            active.push(pgn.mainline[i].san.clone())
+        }
+    }
+    if active.is_empty() {
+        "PGN: moves (none)"
+    } else {
+        "PGN: moves ${std.text.join(active, " ")}"
+    }
+}
+
+pub fn pgn_show_text(pgn: PgnState) -> str {
+    let buf = std.bytes.Bytes.with_capacity(256u64)
+    let source = pgn.source.clone() ?? "game://current"
+    buf.push_str("PGN: source=$source\n")
+
+    let wrote_result = false
+    for i in 0u64..pgn.headers.len() {
+        if pgn.headers.get_view(i) is .Some(hdr) {
+            let is_res = hdr.0 == "Result"
+            if is_res { wrote_result = true }
+            buf.push_byte('[')
+            buf.push_str(hdr.0)
+            buf.push_str(" \"")
+            buf.push_str(if is_res { pgn.result } else { hdr.1 })
+            buf.push_str("\"]\n")
+        }
+    }
+    if !wrote_result {
+        buf.push_str("[Result \"")
+        buf.push_str(pgn.result)
+        buf.push_str("\"]\n")
+    }
+
+    if !pgn.mainline.is_empty() {
+        buf.push_byte('\n')
+        for i in 0u64..pgn.mainline.len() {
+            if i > 0u64 { buf.push_byte(' ') }
+            let mv_opt = pgn.mainline.get_view(i)
+            if mv_opt is .Some(mv) {
+                for c in 0u64..mv.pre_comments.len() {
+                    buf.push_byte('{')
+                    buf.push_str(mv.pre_comments[c])
+                    buf.push_str("} ")
+                }
+                if !mv.is_black {
+                    buf.push_u64(mv.move_num.to_u64())
+                    buf.push_str(". ")
+                } else if i == 0u64 {
+                    buf.push_u64(mv.move_num.to_u64())
+                    buf.push_str("... ")
+                }
+                buf.push_str(mv.san)
+                for c in 0u64..mv.post_comments.len() {
+                    buf.push_str(" {")
+                    buf.push_str(mv.post_comments[c])
+                    buf.push_byte('}')
+                }
+            }
+            for vi in 0u64..pgn.variations.len() {
+                if pgn.variations[vi].anchor_index == i {
+                    format_variation(mut buf, pgn.variations[vi].clone())
+                }
+            }
+        }
+        buf.push_byte(' ')
+        buf.push_str(pgn.result)
+        buf.push_byte('\n')
+    } else {
+        buf.push_str(pgn.result)
+        buf.push_byte('\n')
+    }
+    buf.into_str_lossy()
+}
+
+pub fn move_to_san(mut b: Board, m: Move) -> str {
+    let p = b.squares[m.from_sq.to_u64()]
+    let buf = std.bytes.Bytes.with_capacity(8u64)
+    if m.is_castling {
+        let to_f = sq_file(m.to_sq)
+        buf.push_str(if to_f == 6u8 { "O-O" } else { "O-O-O" })
+    } else if p.piece_type == .Pawn {
+        if m.captured != .Empty {
+            buf.push_byte('a' + sq_file(m.from_sq))
+            buf.push_byte('x')
+        }
+        push_square_algebraic(mut buf, m.to_sq)
+        if m.promotion != .Empty {
+            buf.push_byte('=')
+            buf.push_str(promo_char_upper(m.promotion))
+        }
+    } else {
+        let letter = match p.piece_type {
+            .Knight => "N",
+            .Bishop => "B",
+            .Rook => "R",
+            .Queen => "Q",
+            .King => "K",
+            _ => "",
+        }
+        buf.push_str(letter)
+        if m.captured != .Empty {
+            buf.push_byte('x')
+        }
+        push_square_algebraic(mut buf, m.to_sq)
+    }
+
+    board_make_move(mut b, m)
+    let opp = b.turn
+    if is_in_check(b, opp) {
+        let opp_legal = generate_legal_moves(mut b, opp)
+        if opp_legal.is_empty() {
+            buf.push_byte('#')
+        } else {
+            buf.push_byte('+')
+        }
+    }
+    let _ = board_undo_move(mut b)
+    buf.into_str_lossy()
+}

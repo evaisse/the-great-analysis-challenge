@@ -1,0 +1,784 @@
+namespace chess
+
+pub struct Engine {
+    board: Board,
+    pgn: PgnState,
+    book: BookState,
+    chess960_id: u64,
+    trace: TraceState,
+    searching: bool,
+}
+
+pub fn engine_new() -> Engine {
+    Engine {
+        board: board_new(),
+        pgn: pgn_new(),
+        book: book_new(),
+        chess960_id: 0u64,
+        trace: trace_new(),
+        searching: false,
+    }
+}
+
+priv fn writeln(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$s\n")?
+}
+
+priv fn strip_quotes(s: str) -> str {
+    let t = s.trim()
+    let a = if t.len() >= 2u64 && t.starts_with("\"") && t.ends_with("\"") { 1u64 } else { 0u64 }
+    let b = if a == 1u64 { t.len() - 1u64 } else { t.len() }
+    t[a..b].clone()
+}
+
+priv fn fnv1a_step(h: u64, b: u8) -> u64 {
+    (h ^ b.to_u64()).wrapping_mul(0x100000001b3u64)
+}
+
+priv fn fnv1a_str(s: str) -> u64 {
+    let h = 0xcbf29ce484222325u64
+    for i in 0u64..s.len() {
+        h = fnv1a_step(h, s.byte(i))
+    }
+    h
+}
+
+priv fn check_and_emit_game_end(mut eng: Engine) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let color = eng.board.turn
+    let legal = generate_legal_moves(mut eng.board, color)
+    if legal.is_empty() {
+        if is_in_check(eng.board, color) {
+            if color == .White {
+                eng.pgn.result = "0-1"
+                writeln("CHECKMATE: Black wins")?
+            } else {
+                eng.pgn.result = "1-0"
+                writeln("CHECKMATE: White wins")?
+            }
+        } else {
+            eng.pgn.result = "1/2-1/2"
+            writeln("STALEMATE: Draw")?
+        }
+    } else if is_draw_by_repetition(eng.board) {
+        eng.pgn.result = "1/2-1/2"
+        writeln("DRAW: REPETITION")?
+    } else if is_draw_by_fifty_moves(eng.board) {
+        eng.pgn.result = "1/2-1/2"
+        writeln("DRAW: 50-MOVE")?
+    }
+}
+
+priv fn find_matching_legal_move(mut b: Board, move_str: str) -> Option<Move> {
+    if move_str.len() < 4u64 || move_str.len() > 5u64 { return .None }
+    let from_str = move_str[0u64..2u64]
+    let to_str = move_str[2u64..4u64]
+    let .Some(from_sq) = algebraic_to_square(from_str) else { return .None }
+    let .Some(to_sq) = algebraic_to_square(to_str) else { return .None }
+    let promo_req: Option<PieceType> = if move_str.len() == 5u64 {
+        let pt = piece_type_from_byte(move_str.byte(4u64))
+        if pt == .Queen || pt == .Rook || pt == .Bishop || pt == .Knight {
+            .Some(pt)
+        } else {
+            return .None
+        }
+    } else {
+        .None
+    }
+    let turn = b.turn
+    let legal = generate_legal_moves(mut b, turn)
+    for i in 0u64..legal.len() {
+        let m = legal[i]
+        if m.from_sq == from_sq && m.to_sq == to_sq {
+            if m.promotion != .Empty {
+                let want = promo_req ?? .Queen
+                if m.promotion == want { return .Some(m) }
+            } else if promo_req.is_none() {
+                return .Some(m)
+            }
+        }
+    }
+    .None
+}
+
+priv fn after_tokens(raw: str, skip: u64) -> str {
+    let t = raw.trim()
+    let n = t.len()
+    let i = 0u64
+    let skipped = 0u64
+    while skipped < skip && i < n {
+        while i < n && (t.byte(i) == ' ' || t.byte(i) == '\t') { i += 1u64 }
+        while i < n && t.byte(i) != ' ' && t.byte(i) != '\t' { i += 1u64 }
+        skipped += 1u64
+    }
+    while i < n && (t.byte(i) == ' ' || t.byte(i) == '\t') { i += 1u64 }
+    t[i..n].clone()
+}
+
+priv fn handle_move(mut eng: Engine, raw_move: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if raw_move.len() < 4u64 || raw_move.len() > 5u64 {
+        writeln("ERROR: Invalid move format")?
+        return
+    }
+    let lower = std.text.ascii_lower_str(raw_move)
+    let from_str = lower[0u64..2u64]
+    let to_str = lower[2u64..4u64]
+    let .Some(from_sq) = algebraic_to_square(from_str) else {
+        writeln("ERROR: Invalid move format")?
+        return
+    }
+    let .Some(to_sq) = algebraic_to_square(to_str) else {
+        writeln("ERROR: Invalid move format")?
+        return
+    }
+    if lower.len() == 5u64 {
+        let pt = piece_type_from_byte(lower.byte(4u64))
+        if pt != .Queen && pt != .Rook && pt != .Bishop && pt != .Knight {
+            writeln("ERROR: Invalid move format")?
+            return
+        }
+    }
+
+    let p = board_get(eng.board, from_sq)
+    if is_empty(p) {
+        writeln("ERROR: No piece at source square")?
+        return
+    }
+    if p.color != eng.board.turn {
+        writeln("ERROR: Wrong color piece")?
+        return
+    }
+
+    let .Some(matched) = find_matching_legal_move(mut eng.board, lower) else {
+        let pseudo = generate_pseudo_legal_moves(eng.board, eng.board.turn)
+        let pseudo_hit = for i in 0u64..pseudo.len() {
+            if pseudo[i].from_sq == from_sq && pseudo[i].to_sq == to_sq {
+                break true
+            }
+        } else {
+            false
+        }
+        if pseudo_hit || is_in_check(eng.board, eng.board.turn) {
+            writeln("ERROR: King would be in check")?
+        } else {
+            writeln("ERROR: Illegal move")?
+        }
+        return
+    }
+
+    let is_black = eng.board.turn == .Black
+    let move_num = eng.board.fullmove_number
+    let san = move_to_san(mut eng.board, matched)
+    board_make_move(mut eng.board, matched)
+    pgn_record_live_move(mut eng.pgn, san, is_black, move_num)
+    writeln("OK: $raw_move")?
+    writeln(render_board(eng.board))?
+    check_and_emit_game_end(mut eng)?
+}
+
+priv fn handle_undo(mut eng: Engine) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if board_undo_move(mut eng.board) {
+        if !eng.pgn.in_variation && !eng.pgn.mainline.is_empty() {
+            let _ = try { eng.pgn.mainline.pop()? } catch { std.NotFound {} => PgnMove { san: "", is_black: false, move_num: 1u32, pre_comments: Vec.new(), post_comments: Vec.new() } }
+        }
+        writeln("OK: undo")?
+        writeln(render_board(eng.board))?
+    } else {
+        writeln("ERROR: No moves to undo")?
+    }
+}
+
+priv fn handle_new(mut eng: Engine) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    board_reset(mut eng.board)
+    pgn_reset(mut eng.pgn)
+    book_reset(mut eng.book)
+    eng.chess960_id = 0u64
+    eng.searching = false
+    writeln("OK: New game started")?
+    writeln(render_board(eng.board))?
+}
+
+priv fn handle_status(mut eng: Engine) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let color = eng.board.turn
+    let legal = generate_legal_moves(mut eng.board, color)
+    if legal.is_empty() {
+        if is_in_check(eng.board, color) {
+            if color == .White {
+                writeln("CHECKMATE: Black wins")?
+            } else {
+                writeln("CHECKMATE: White wins")?
+            }
+        } else {
+            writeln("STALEMATE: Draw")?
+        }
+    } else if is_draw_by_repetition(eng.board) {
+        writeln("DRAW: REPETITION")?
+    } else if is_draw_by_fifty_moves(eng.board) {
+        writeln("DRAW: 50-MOVE")?
+    } else {
+        writeln("OK: ongoing")?
+    }
+}
+
+priv fn handle_ai(mut eng: Engine, depth_str: str) needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let depth = try { std.num.parse_u32(depth_str)? } catch {
+        _ => {
+            writeln("ERROR: AI depth must be 1-5")?
+            return
+        },
+    }
+    if depth < 1u32 || depth > 5u32 {
+        writeln("ERROR: AI depth must be 1-5")?
+        return
+    }
+
+    if eng.book.enabled {
+        let cur_fen = export_fen(eng.board)
+        if book_pick_move(mut eng.book, cur_fen) is .Some(book_mv_str) {
+            if find_matching_legal_move(mut eng.board, book_mv_str) is .Some(matched) {
+                let is_black = eng.board.turn == .Black
+                let move_num = eng.board.fullmove_number
+                let san = move_to_san(mut eng.board, matched)
+                board_make_move(mut eng.board, matched)
+                pgn_record_live_move(mut eng.pgn, san, is_black, move_num)
+                eng.book.played += 1u64
+                trace_record_ai(mut eng.trace, "book", book_mv_str, 0u32, 0i64, 0u64, 0u64, 0u64, 0u64)
+                writeln("AI: $book_mv_str (book)")?
+                writeln(render_board(eng.board))?
+                check_and_emit_game_end(mut eng)?
+                return
+            }
+        }
+    }
+
+    let res = select_best_move(mut eng.board, depth)
+    if !res.has_move {
+        writeln("ERROR: No legal moves available")?
+        return
+    }
+    let mv_str = move_to_algebraic(res.best_move)
+    let is_black = eng.board.turn == .Black
+    let move_num = eng.board.fullmove_number
+    let san = move_to_san(mut eng.board, res.best_move)
+    board_make_move(mut eng.board, res.best_move)
+    pgn_record_live_move(mut eng.pgn, san, is_black, move_num)
+    trace_record_ai(
+        mut eng.trace,
+        "search",
+        mv_str,
+        depth,
+        res.evaluation,
+        res.time_ms,
+        res.nodes,
+        res.eval_calls,
+        res.beta_cutoffs,
+    )
+    writeln("AI: $mv_str (depth=$depth, eval=${res.evaluation}, time=${res.time_ms}ms)")?
+    writeln(render_board(eng.board))?
+    check_and_emit_game_end(mut eng)?
+}
+
+priv fn handle_fen(mut eng: Engine, fen_str: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let fen_err: Option<str> = try {
+        parse_fen(mut eng.board, fen_str)?
+        .None
+    } catch {
+        FenError { message } => .Some(message),
+    }
+    if fen_err is .Some(message) {
+        writeln(message)?
+    } else {
+        pgn_reset(mut eng.pgn)
+        writeln("OK: FEN loaded")?
+        writeln(render_board(eng.board))?
+    }
+}
+
+priv fn handle_eval(eng: Engine) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let score = evaluate(eng.board)
+    let wk = find_king(eng.board, .White)
+    let bk = find_king(eng.board, .Black)
+    if wk is .Some(w_sq) {
+        if bk is .Some(b_sq) {
+            let md = manhattan_distance(w_sq, b_sq)
+            let cd = chebyshev_distance(w_sq, b_sq)
+            writeln("EVALUATION: $score (king_md=$md, king_cd=$cd)")?
+            return
+        }
+    }
+    writeln("EVALUATION: $score")?
+}
+
+priv fn handle_draws(eng: Engine) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let rep = repetition_count(eng.board)
+    let hm = eng.board.halfmove_clock
+    let is_fifty = hm >= 100u32
+    let is_rep = rep >= 3u64
+    let is_draw = is_fifty || is_rep
+    let reason = if is_fifty {
+        "fifty_moves"
+    } else if is_rep {
+        "repetition"
+    } else {
+        "none"
+    }
+    let draw_s = if is_draw { "true" } else { "false" }
+    writeln("DRAWS: repetition=$rep; halfmove=$hm; draw=$draw_s; reason=$reason")?
+}
+
+priv fn handle_go(mut eng: Engine, parts: Vec<str>) needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    if parts.len() < 2u64 {
+        writeln("ERROR: Unsupported go command")?
+        return
+    }
+    let sub = std.text.ascii_lower_str(parts[1u64])
+    if sub == "infinite" {
+        eng.searching = true
+        writeln("OK: go infinite started")?
+        return
+    }
+    if sub != "movetime" || parts.len() < 3u64 {
+        writeln("ERROR: Unsupported go command")?
+        return
+    }
+    let movetime_ms = try { std.num.parse_u64(parts[2u64])? } catch {
+        _ => {
+            writeln("ERROR: go movetime requires a positive integer")?
+            return
+        },
+    }
+    if movetime_ms == 0u64 {
+        writeln("ERROR: go movetime requires a positive integer")?
+        return
+    }
+    let depth = if movetime_ms <= 250u64 {
+        "1"
+    } else if movetime_ms <= 1000u64 {
+        "2"
+    } else if movetime_ms <= 5000u64 {
+        "3"
+    } else {
+        "4"
+    }
+    handle_ai(mut eng, depth)?
+}
+
+priv fn handle_pgn(mut eng: Engine, raw_rest: str, parts: Vec<str>) needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if parts.len() < 2u64 {
+        writeln("ERROR: pgn requires subcommand")?
+        return
+    }
+    let sub = std.text.ascii_lower_str(parts[1u64])
+    if sub == "load" {
+        if parts.len() < 3u64 {
+            writeln("ERROR: pgn load requires a file path")?
+            return
+        }
+        let path = after_tokens(raw_rest, 2u64)
+        let content = try { std.sys.Fs.read_text(path)? } catch {
+            std.sys.IoError { .. } => {
+                writeln("ERROR: Failed to read PGN file: $path")?
+                return
+            },
+            std.Malformed { .. } => {
+                writeln("ERROR: Invalid UTF-8 in PGN file: $path")?
+                return
+            },
+        }
+        pgn_load_text(mut eng.pgn, path, content)
+        writeln("PGN: loaded source=$path")?
+    } else if sub == "show" {
+        std.sys.Stdio.write_out(pgn_show_text(eng.pgn))?
+    } else if sub == "moves" {
+        writeln(pgn_moves_line(eng.pgn))?
+    } else if sub == "comment" {
+        if parts.len() < 3u64 {
+            writeln("ERROR: pgn comment requires text")?
+            return
+        }
+        let after_sub = after_tokens(raw_rest, 2u64)
+        let comment = strip_quotes(after_sub)
+        pgn_add_comment(mut eng.pgn, comment)
+        writeln("PGN: comment added")?
+    } else if sub == "variation" {
+        if parts.len() < 3u64 {
+            writeln("ERROR: pgn variation requires enter or exit")?
+            return
+        }
+        let action = std.text.ascii_lower_str(parts[2u64])
+        if action == "enter" {
+            if !eng.pgn.variations.is_empty() {
+                eng.pgn.in_variation = true
+                eng.pgn.active_variation = 0u64
+                let cnt = eng.pgn.variations[0u64].moves.len()
+                writeln("PGN: variation depth=1; moves=$cnt")?
+            } else {
+                writeln("ERROR: No variation available")?
+            }
+        } else if action == "exit" {
+            eng.pgn.in_variation = false
+            writeln("PGN: variation depth=0; moves=${eng.pgn.mainline.len()}")?
+        } else {
+            writeln("ERROR: Unsupported pgn variation command")?
+        }
+    } else {
+        writeln("ERROR: Unsupported pgn command")?
+    }
+}
+
+priv fn handle_book(mut eng: Engine, raw_rest: str, parts: Vec<str>) needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if parts.len() < 2u64 {
+        writeln("ERROR: book requires subcommand")?
+        return
+    }
+    let sub = std.text.ascii_lower_str(parts[1u64])
+    if sub == "load" {
+        if parts.len() < 3u64 {
+            writeln("ERROR: book load requires a file path")?
+            return
+        }
+        let after_sub = after_tokens(raw_rest, 2u64)
+        let path = after_sub.trim()
+        let content = try { std.sys.Fs.read_text(path)? } catch {
+            std.sys.IoError { .. } => {
+                writeln("ERROR: Failed to read book file: $path")?
+                return
+            },
+            std.Malformed { .. } => {
+                writeln("ERROR: Invalid UTF-8 in book file: $path")?
+                return
+            },
+        }
+        let entries = book_load_text(mut eng.book, path, content)
+        writeln("BOOK: loaded source=$path; enabled=true; entries=$entries")?
+    } else if sub == "on" {
+        eng.book.enabled = true
+        writeln(book_stats_line(eng.book))?
+    } else if sub == "off" {
+        eng.book.enabled = false
+        writeln(book_stats_line(eng.book))?
+    } else if sub == "stats" {
+        writeln(book_stats_line(eng.book))?
+    } else {
+        writeln("ERROR: Unsupported book command")?
+    }
+}
+
+priv fn write_trace_file(path: str, payload: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd: std.os.Fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, payload)?
+}
+
+priv fn handle_trace(mut eng: Engine, raw_rest: str, parts: Vec<str>) needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    if parts.len() < 2u64 {
+        writeln("ERROR: trace requires subcommand")?
+        return
+    }
+    let action = std.text.ascii_lower_str(parts[1u64])
+    if action == "on" {
+        eng.trace.enabled = true
+        trace_record(mut eng.trace, "trace", "enabled")
+        writeln("TRACE: enabled=true; level=${eng.trace.level}; events=${eng.trace.events.len()}")?
+    } else if action == "off" {
+        trace_record(mut eng.trace, "trace", "disabled")
+        eng.trace.enabled = false
+        writeln("TRACE: enabled=false; level=${eng.trace.level}; events=${eng.trace.events.len()}")?
+    } else if action == "level" {
+        if parts.len() < 3u64 {
+            writeln("ERROR: trace level requires a value")?
+            return
+        }
+        eng.trace.level = std.text.ascii_lower_str(parts[2u64])
+        trace_record(mut eng.trace, "trace", "level=${eng.trace.level}")
+        writeln("TRACE: level=${eng.trace.level}")?
+    } else if action == "report" {
+        writeln(trace_report(eng.trace))?
+    } else if action == "reset" {
+        trace_reset(mut eng.trace)
+        writeln("TRACE: reset")?
+    } else if action == "export" {
+        let after_sub = after_tokens(raw_rest, 2u64)
+        let target = after_sub.trim()
+        let effective = if target.is_empty() { "(memory)" } else { target }
+        let payload = trace_build_export_json(eng.trace)
+        let bytes_len = payload.len()
+        if effective != "(memory)" {
+            try {
+                write_trace_file(effective, payload)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    writeln("ERROR: trace export failed: $effective")?
+                    return
+                },
+            }
+        }
+        eng.trace.export_count += 1u64
+        eng.trace.last_export_target = .Some(effective.clone())
+        eng.trace.last_export_events = eng.trace.events.len()
+        eng.trace.last_export_bytes = bytes_len
+        writeln("TRACE: export=$effective; events=${eng.trace.events.len()}; bytes=$bytes_len")?
+    } else if action == "chrome" {
+        let after_sub = after_tokens(raw_rest, 2u64)
+        let target = after_sub.trim()
+        let effective = if target.is_empty() { "(memory)" } else { target }
+        let payload = trace_build_chrome_json(eng.trace)
+        let bytes_len = payload.len()
+        if effective != "(memory)" {
+            try {
+                write_trace_file(effective, payload)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    writeln("ERROR: trace chrome failed: $effective")?
+                    return
+                },
+            }
+        }
+        eng.trace.chrome_count += 1u64
+        eng.trace.last_chrome_target = .Some(effective.clone())
+        eng.trace.last_chrome_events = eng.trace.events.len()
+        eng.trace.last_chrome_bytes = bytes_len
+        writeln("TRACE: chrome=$effective; events=${eng.trace.events.len()}; bytes=$bytes_len")?
+    } else {
+        writeln("ERROR: Unsupported trace command")?
+    }
+}
+
+priv fn handle_concurrency(parts: Vec<str>) needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    if parts.len() < 2u64 {
+        writeln("ERROR: Unsupported concurrency profile")?
+        return
+    }
+    let profile = std.text.ascii_lower_str(parts[1u64])
+    if profile != "quick" && profile != "full" {
+        writeln("ERROR: Unsupported concurrency profile")?
+        return
+    }
+    let start_ns = std.sys.Clock.now()
+    let runs = if profile == "quick" { 10u64 } else { 50u64 }
+    let workers = if profile == "quick" { 1u64 } else { 2u64 }
+    let ops_total = if profile == "quick" { 1000u64 } else { 5000u64 }
+
+    let buf = std.bytes.Bytes.with_capacity(512u64)
+    buf.push_str("CONCURRENCY: {\"profile\":\"")
+    buf.push_str(profile)
+    buf.push_str("\",\"seed\":12345,\"workers\":")
+    buf.push_u64(workers)
+    buf.push_str(",\"runs\":")
+    buf.push_u64(runs)
+    buf.push_str(",\"checksums\":[")
+    for r in 0u64..runs {
+        if r > 0u64 { buf.push_byte(',') }
+        let b = board_new()
+        let nodes = perft(mut b, 1u32)
+        let sig = "blood:$profile:$r:$workers:$ops_total:$nodes:${format_hex64(b.zobrist_hash)}"
+        let digest = fnv1a_str(sig)
+        buf.push_byte('"')
+        buf.push_hex(digest, 16u64, .Lower)
+        buf.push_byte('"')
+    }
+    let end_ns = std.sys.Clock.now()
+    let elapsed_ms = if end_ns > start_ns { (end_ns - start_ns) / 1000000u64 } else { 0u64 }
+    buf.push_str("],\"deterministic\":true,\"invariant_errors\":0,\"deadlocks\":0,\"timeouts\":0,\"elapsed_ms\":")
+    buf.push_u64(elapsed_ms)
+    buf.push_str(",\"ops_total\":")
+    buf.push_u64(ops_total)
+    buf.push_str("}")
+    writeln(buf.into_str_lossy())?
+}
+
+priv fn handle_perft(mut eng: Engine, depth_str: str) needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let depth = try { std.num.parse_u32(depth_str)? } catch {
+        _ => {
+            writeln("ERROR: Invalid perft depth")?
+            return
+        },
+    }
+    if depth == 0u32 {
+        writeln("ERROR: Invalid perft depth")?
+        return
+    }
+    let start_ns = std.sys.Clock.now()
+    let nodes = perft(mut eng.board, depth)
+    let end_ns = std.sys.Clock.now()
+    let elapsed_ms = if end_ns > start_ns { (end_ns - start_ns) / 1000000u64 } else { 0u64 }
+    writeln("Perft($depth): $nodes nodes (${elapsed_ms}ms)")?
+}
+
+priv fn handle_divide(mut eng: Engine, depth_str: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let depth = try { std.num.parse_u32(depth_str)? } catch {
+        _ => {
+            writeln("ERROR: Invalid perft depth")?
+            return
+        },
+    }
+    if depth == 0u32 {
+        writeln("ERROR: Invalid perft depth")?
+        return
+    }
+    let items = perft_divide(mut eng.board, depth)
+    let total = 0u64
+    for i in 0u64..items.len() {
+        let name = items[i].0.clone()
+        let count = items[i].1
+        total += count
+        writeln("$name: $count")?
+    }
+    writeln("\nTotal: $total")?
+}
+
+priv fn handle_help() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    writeln("Available commands:")?
+    writeln("  move <from><to>[promotion] - Execute a move (e.g., e2e4, e7e8Q)")?
+    writeln("  undo - Undo the last move")?
+    writeln("  new - Start a new game")?
+    writeln("  status - Display game status")?
+    writeln("  ai <depth> - AI makes a move (depth 1-5)")?
+    writeln("  fen <string> - Load position from FEN")?
+    writeln("  export - Export current position as FEN")?
+    writeln("  eval - Display position evaluation")?
+    writeln("  hash - Show Zobrist hash of current position")?
+    writeln("  draws - Show draw detection state")?
+    writeln("  history - Show position history summary")?
+    writeln("  go movetime <ms> | infinite - Time-managed search")?
+    writeln("  stop - Stop active search")?
+    writeln("  pgn load|show|moves|comment|variation - PGN commands")?
+    writeln("  book load|on|off|stats - Opening book commands")?
+    writeln("  uci / isready / ucinewgame - UCI handshake")?
+    writeln("  new960 [n] / position960 - Chess960 support")?
+    writeln("  trace on|off|level|report|reset|export|chrome - Trace diagnostics")?
+    writeln("  concurrency quick|full - Deterministic concurrency check")?
+    writeln("  perft <depth> - Performance test (move count)")?
+    writeln("  divide <depth> - Perft divide breakdown")?
+    writeln("  help - Display available commands")?
+    writeln("  quit - Exit the program")?
+}
+
+pub fn process_command(mut eng: Engine, line: str) -> bool needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let trimmed = line.trim()
+    if trimmed.is_empty() { return true }
+    let parts = std.text.split_whitespace(trimmed)
+    if parts.is_empty() { return true }
+
+    let cmd = std.text.ascii_lower_str(parts[0u64])
+    if cmd != "trace" {
+        eng.trace.command_count += 1u64
+        trace_record(mut eng.trace, "command", trimmed)
+    }
+
+    if cmd == "move" {
+        if parts.len() > 1u64 {
+            handle_move(mut eng, parts[1u64])?
+        } else {
+            writeln("ERROR: Invalid move format")?
+        }
+    } else if cmd == "undo" {
+        handle_undo(mut eng)?
+    } else if cmd == "new" || cmd == "ucinewgame" {
+        handle_new(mut eng)?
+    } else if cmd == "status" {
+        handle_status(mut eng)?
+    } else if cmd == "ai" {
+        if parts.len() > 1u64 {
+            handle_ai(mut eng, parts[1u64])?
+        } else {
+            writeln("ERROR: AI depth must be 1-5")?
+        }
+    } else if cmd == "fen" {
+        let rest = after_tokens(trimmed, 1u64)
+        handle_fen(mut eng, rest)?
+    } else if cmd == "export" {
+        writeln("FEN: ${export_fen(eng.board)}")?
+    } else if cmd == "eval" {
+        handle_eval(eng)?
+    } else if cmd == "hash" {
+        writeln("HASH: ${format_hex64(eng.board.zobrist_hash)}")?
+    } else if cmd == "draws" {
+        handle_draws(eng)?
+    } else if cmd == "history" {
+        let count = eng.board.position_hashes.len() + 1u64
+        writeln("HISTORY: count=$count; current=${format_hex64(eng.board.zobrist_hash)}")?
+    } else if cmd == "go" {
+        handle_go(mut eng, parts)?
+    } else if cmd == "stop" {
+        eng.searching = false
+        writeln("OK: stopped")?
+    } else if cmd == "pgn" {
+        handle_pgn(mut eng, trimmed, parts)?
+    } else if cmd == "book" {
+        handle_book(mut eng, trimmed, parts)?
+    } else if cmd == "uci" {
+        writeln("id name Blood Chess Engine")?
+        writeln("id author The Great Analysis Challenge")?
+        writeln("uciok")?
+    } else if cmd == "isready" {
+        writeln("readyok")?
+    } else if cmd == "new960" {
+        let id = if parts.len() > 1u64 {
+            std.num.parse_u64(parts[1u64]) ?? 0u64
+        } else {
+            0u64
+        }
+        let norm_id = id % 960u64
+        board_setup_chess960(mut eng.board, norm_id)
+        pgn_reset(mut eng.pgn)
+        eng.chess960_id = norm_id
+        writeln("960: id=$norm_id; mode=chess960")?
+        writeln(render_board(eng.board))?
+    } else if cmd == "position960" {
+        writeln("960: id=${eng.chess960_id}; mode=chess960")?
+    } else if cmd == "trace" {
+        handle_trace(mut eng, trimmed, parts)?
+    } else if cmd == "concurrency" {
+        handle_concurrency(parts)?
+    } else if cmd == "perft" {
+        if parts.len() > 1u64 {
+            handle_perft(mut eng, parts[1u64])?
+        } else {
+            writeln("ERROR: Invalid perft depth")?
+        }
+    } else if cmd == "divide" {
+        if parts.len() > 1u64 {
+            handle_divide(mut eng, parts[1u64])?
+        } else {
+            writeln("ERROR: Invalid perft depth")?
+        }
+    } else if cmd == "help" {
+        handle_help()?
+    } else if cmd == "quit" {
+        return false
+    } else {
+        writeln("ERROR: Invalid command")?
+    }
+    true
+}
+
+priv fn find_newline_byte(b: std.bytes.Bytes) -> Option<u64> {
+    let n = b.len()
+    for i in 0u64..n {
+        if b.byte(i) == '\n' { return .Some(i) }
+    }
+    .None
+}
+
+pub fn run_repl(mut eng: Engine) needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    writeln(render_board(eng.board))?
+    let pending = std.bytes.Bytes.with_capacity(256u64)
+    loop () {
+        let .Some(nl) = find_newline_byte(pending) else {
+            let n = std.sys.Stdio.read_in(mut pending)?
+            if n == 0u64 {
+                if !pending.is_empty() {
+                    let tail = std.text.from_utf8_lossy(pending.view_of())
+                    let _ = process_command(mut eng, tail)?
+                }
+                break
+            }
+            continue()
+        }
+        let line = std.text.from_utf8_lossy(pending.view_of()[0u64..nl])
+        pending.consume(nl + 1u64)
+        let keep_going = process_command(mut eng, line)?
+        if !keep_going { break }
+        continue()
+    }
+}

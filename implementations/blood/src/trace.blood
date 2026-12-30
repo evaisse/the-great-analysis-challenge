@@ -1,0 +1,270 @@
+namespace chess
+
+pub struct TraceEvent {
+    event: str,
+    detail: str,
+    ts_ms: u64,
+}
+
+pub struct TraceAiState {
+    source: str,
+    move_str: str,
+    depth: u32,
+    score_cp: i64,
+    elapsed_ms: u64,
+    nodes: u64,
+    eval_calls: u64,
+    nps: u64,
+    beta_cutoffs: u64,
+}
+
+pub struct TraceState {
+    enabled: bool,
+    level: str,
+    events: Vec<TraceEvent>,
+    command_count: u64,
+    export_count: u64,
+    last_export_target: Option<str>,
+    last_export_events: u64,
+    last_export_bytes: u64,
+    chrome_count: u64,
+    last_chrome_target: Option<str>,
+    last_chrome_events: u64,
+    last_chrome_bytes: u64,
+    last_ai: Option<TraceAiState>,
+}
+
+pub fn trace_new() -> TraceState {
+    TraceState {
+        enabled: false,
+        level: "info",
+        events: Vec.new(),
+        command_count: 0u64,
+        export_count: 0u64,
+        last_export_target: .None,
+        last_export_events: 0u64,
+        last_export_bytes: 0u64,
+        chrome_count: 0u64,
+        last_chrome_target: .None,
+        last_chrome_events: 0u64,
+        last_chrome_bytes: 0u64,
+        last_ai: .None,
+    }
+}
+
+pub fn current_wall_ms() -> u64 needs { std.sys.Clock } {
+    let ts = std.sys.Clock.wall()
+    if ts.ns <= 0i64 { 0u64 } else { (ts.ns / 1000000i64).to_u64() }
+}
+
+pub fn json_push_escaped(mut buf: std.bytes.Bytes, s: str) {
+    for i in 0u64..s.len() {
+        let ch = s.byte(i)
+        match ch {
+            '"' => buf.push_str("\\\""),
+            '\\' => buf.push_str("\\\\"),
+            '\n' => buf.push_str("\\n"),
+            '\r' => buf.push_str("\\r"),
+            '\t' => buf.push_str("\\t"),
+            _ => {
+                if ch < 32u8 {
+                    buf.push_str("\\u")
+                    buf.push_hex(ch.to_u64(), 4u64, .Lower)
+                } else {
+                    buf.push_byte(ch)
+                }
+            },
+        }
+    }
+}
+
+pub fn trace_record(mut t: TraceState, event: str, detail: str) needs { std.sys.Clock } {
+    if !t.enabled { return }
+    let ts_ms = current_wall_ms()
+    t.events.push(TraceEvent { event: event.clone(), detail: detail.clone(), ts_ms })
+    if t.events.len() > 256u64 {
+        let kept: Vec<TraceEvent> = Vec.with_capacity(256u64)
+        let start = t.events.len() - 256u64
+        for i in start..t.events.len() {
+            kept.push(t.events[i].clone())
+        }
+        t.events = kept
+    }
+}
+
+pub fn trace_format_ai_summary(last_ai: Option<TraceAiState>) -> str {
+    let .Some(ai) = last_ai else { return "none" }
+    let buf = std.bytes.Bytes.with_capacity(64u64)
+    buf.push_str(ai.source)
+    buf.push_byte(':')
+    buf.push_str(ai.move_str)
+    if ai.source.contains("search") {
+        buf.push_str("@d")
+        buf.push_u64(ai.depth.to_u64())
+        buf.push_byte('/')
+        buf.push_i64(ai.score_cp)
+        buf.push_str("cp/")
+        buf.push_u64(ai.elapsed_ms)
+        buf.push_str("ms/n")
+        buf.push_u64(ai.nodes)
+        buf.push_str("/e")
+        buf.push_u64(ai.eval_calls)
+        buf.push_str("/nps")
+        buf.push_u64(ai.nps)
+    }
+    buf.into_str_lossy()
+}
+
+pub fn trace_record_ai(
+    mut t: TraceState,
+    source: str,
+    move_str: str,
+    depth: u32,
+    score_cp: i64,
+    elapsed_ms: u64,
+    nodes: u64,
+    eval_calls: u64,
+    beta_cutoffs: u64,
+) needs { std.sys.Clock } {
+    let divisor = if elapsed_ms == 0u64 { 1u64 } else { elapsed_ms }
+    let nps = if nodes > 0u64 { nodes * 1000u64 / divisor } else { 0u64 }
+    let state = TraceAiState {
+        source: source.clone(),
+        move_str: move_str.clone(),
+        depth,
+        score_cp,
+        elapsed_ms,
+        nodes,
+        eval_calls,
+        nps,
+        beta_cutoffs,
+    }
+    t.last_ai = .Some(state)
+    let summary = trace_format_ai_summary(t.last_ai)
+    trace_record(mut t, "ai", summary)
+}
+
+pub fn trace_reset(mut t: TraceState) {
+    t.events.clear()
+    t.command_count = 0u64
+    t.export_count = 0u64
+    t.last_export_target = .None
+    t.last_export_events = 0u64
+    t.last_export_bytes = 0u64
+    t.chrome_count = 0u64
+    t.last_chrome_target = .None
+    t.last_chrome_events = 0u64
+    t.last_chrome_bytes = 0u64
+    t.last_ai = .None
+}
+
+priv fn format_transfer_summary(count: u64, target: Option<str>, events: u64, bytes: u64) -> str {
+    if count == 0u64 { return "none" }
+    let name = target ?? "(memory)"
+    "${name}@${events}e/${bytes}b/${count}x"
+}
+
+pub fn trace_report(t: TraceState) -> str {
+    let enabled_s = if t.enabled { "true" } else { "false" }
+    let exp_s = format_transfer_summary(t.export_count, t.last_export_target, t.last_export_events, t.last_export_bytes)
+    let chr_s = format_transfer_summary(t.chrome_count, t.last_chrome_target, t.last_chrome_events, t.last_chrome_bytes)
+    let ai_s = trace_format_ai_summary(t.last_ai)
+    let base = "TRACE: enabled=$enabled_s; level=${t.level}; events=${t.events.len()}; commands=${t.command_count}; exports=${t.export_count}; last_export=$exp_s; chrome_exports=${t.chrome_count}; last_chrome=$chr_s; last_ai=$ai_s"
+    if t.last_ai is .Some(ai) {
+        if ai.source.contains("search") {
+            return "$base; search_metrics=nodes=${ai.nodes},eval_calls=${ai.eval_calls},tt_hits=0,tt_misses=0,beta_cutoffs=${ai.beta_cutoffs},nps=${ai.nps}"
+        }
+    }
+    base
+}
+
+pub fn trace_build_export_json(t: TraceState) -> str needs { std.sys.Clock } {
+    let now_ms = current_wall_ms()
+    let buf = std.bytes.Bytes.with_capacity(256u64)
+    buf.push_str("{\"format\":\"tgac.trace.v1\",\"engine\":\"blood\",\"generated_at_ms\":")
+    buf.push_u64(now_ms)
+    buf.push_str(",\"enabled\":")
+    buf.push_str(if t.enabled { "true" } else { "false" })
+    buf.push_str(",\"level\":\"")
+    json_push_escaped(mut buf, t.level)
+    buf.push_str("\",\"command_count\":")
+    buf.push_u64(t.command_count)
+    buf.push_str(",\"event_count\":")
+    buf.push_u64(t.events.len())
+    buf.push_str(",\"events\":[")
+    for i in 0u64..t.events.len() {
+        if i > 0u64 { buf.push_byte(',') }
+        let ev = t.events.get_view(i)
+        if ev is .Some(e) {
+            buf.push_str("{\"event\":\"")
+            json_push_escaped(mut buf, e.event)
+            buf.push_str("\",\"detail\":\"")
+            json_push_escaped(mut buf, e.detail)
+            buf.push_str("\",\"ts_ms\":")
+            buf.push_u64(e.ts_ms)
+            buf.push_byte('}')
+        }
+    }
+    buf.push_byte(']')
+    if t.last_ai.clone() is .Some(ai) {
+        let summary = trace_format_ai_summary(.Some(ai.clone()))
+        buf.push_str(",\"last_ai\":{\"source\":\"")
+        json_push_escaped(mut buf, ai.source)
+        buf.push_str("\",\"move\":\"")
+        json_push_escaped(mut buf, ai.move_str)
+        buf.push_str("\",\"depth\":")
+        buf.push_u64(ai.depth.to_u64())
+        buf.push_str(",\"score_cp\":")
+        buf.push_i64(ai.score_cp)
+        buf.push_str(",\"elapsed_ms\":")
+        buf.push_u64(ai.elapsed_ms)
+        buf.push_str(",\"timed_out\":false,\"nodes\":")
+        buf.push_u64(ai.nodes)
+        buf.push_str(",\"eval_calls\":")
+        buf.push_u64(ai.eval_calls)
+        buf.push_str(",\"nps\":")
+        buf.push_u64(ai.nps)
+        buf.push_str(",\"tt_hits\":0,\"tt_misses\":0,\"beta_cutoffs\":")
+        buf.push_u64(ai.beta_cutoffs)
+        buf.push_str(",\"summary\":\"")
+        json_push_escaped(mut buf, summary)
+        buf.push_str("\"}")
+    }
+    buf.push_str("}\n")
+    buf.into_str_lossy()
+}
+
+pub fn trace_build_chrome_json(t: TraceState) -> str needs { std.sys.Clock } {
+    let now_ms = current_wall_ms()
+    let buf = std.bytes.Bytes.with_capacity(256u64)
+    buf.push_str("{\"format\":\"tgac.chrome_trace.v1\",\"engine\":\"blood\",\"generated_at_ms\":")
+    buf.push_u64(now_ms)
+    buf.push_str(",\"enabled\":")
+    buf.push_str(if t.enabled { "true" } else { "false" })
+    buf.push_str(",\"level\":\"")
+    json_push_escaped(mut buf, t.level)
+    buf.push_str("\",\"command_count\":")
+    buf.push_u64(t.command_count)
+    buf.push_str(",\"event_count\":")
+    buf.push_u64(t.events.len())
+    buf.push_str(",\"display_time_unit\":\"ms\",\"events\":[")
+    for i in 0u64..t.events.len() {
+        if i > 0u64 { buf.push_byte(',') }
+        let ev = t.events.get_view(i)
+        if ev is .Some(e) {
+            buf.push_str("{\"name\":\"")
+            json_push_escaped(mut buf, e.event)
+            buf.push_str("\",\"cat\":\"engine.trace\",\"ph\":\"i\",\"s\":\"p\",\"ts\":")
+            buf.push_u64(e.ts_ms * 1000u64)
+            buf.push_str(",\"pid\":1,\"tid\":1,\"args\":{\"detail\":\"")
+            json_push_escaped(mut buf, e.detail)
+            buf.push_str("\",\"level\":\"")
+            json_push_escaped(mut buf, t.level)
+            buf.push_str("\",\"ts_ms\":")
+            buf.push_u64(e.ts_ms)
+            buf.push_str("}}")
+        }
+    }
+    buf.push_str("]}\n")
+    buf.into_str_lossy()
+}

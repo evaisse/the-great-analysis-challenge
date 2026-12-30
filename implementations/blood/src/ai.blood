@@ -1,0 +1,191 @@
+namespace chess
+
+pub const AI_INFINITY: i64 = 1000000000i64
+pub const AI_CHECKMATE_SCORE: i64 = 100000i64
+
+@derive(Copy)
+pub struct SearchStats {
+    nodes: u64,
+    eval_calls: u64,
+    beta_cutoffs: u64,
+}
+
+@derive(Copy)
+pub struct SearchResult {
+    has_move: bool,
+    best_move: Move,
+    evaluation: i64,
+    nodes: u64,
+    eval_calls: u64,
+    beta_cutoffs: u64,
+    time_ms: u64,
+}
+
+struct ScoredMove {
+    chess_move: Move,
+    score: i64,
+    notation: str,
+}
+
+pub fn score_move(m: Move, b: Board) -> i64 {
+    let score = 0i64
+    let attacker = b.squares[m.from_sq.to_u64()]
+    if m.captured != .Empty {
+        let victim_val = piece_value(m.captured)
+        let attacker_val = piece_value(attacker.piece_type)
+        score += (victim_val * 10i64) - attacker_val
+    }
+    if m.promotion != .Empty {
+        score += piece_value(m.promotion) * 10i64
+    }
+    let to_row = sq_rank(m.to_sq)
+    let to_col = sq_file(m.to_sq)
+    if (to_row == 3u8 || to_row == 4u8) && (to_col == 3u8 || to_col == 4u8) {
+        score += 10i64
+    }
+    if m.is_castling {
+        score += 50i64
+    }
+    score
+}
+
+pub fn order_moves(moves: Vec<Move>, b: Board) -> Vec<Move> {
+    let scored: Vec<ScoredMove> = Vec.with_capacity(moves.len())
+    for i in 0u64..moves.len() {
+        let m = moves[i]
+        scored.push(ScoredMove {
+            chess_move: m,
+            score: score_move(m, b),
+            notation: move_to_algebraic(m),
+        })
+    }
+    scored.sort_by { a, c =>
+        if a.score > c.score {
+            .Less
+        } else if a.score < c.score {
+            .Greater
+        } else {
+            a.notation.cmp(c.notation)
+        }
+    }
+    let out: Vec<Move> = Vec.with_capacity(scored.len())
+    for i in 0u64..scored.len() {
+        out.push(scored[i].chess_move)
+    }
+    out
+}
+
+priv fn minimax(
+    mut b: Board,
+    depth: u32,
+    alpha: i64,
+    beta: i64,
+    maximizing: bool,
+    mut stats: SearchStats,
+) -> i64 {
+    stats.nodes += 1u64
+    if depth == 0u32 {
+        stats.eval_calls += 1u64
+        return evaluate(b)
+    }
+
+    let color = b.turn
+    let legal = generate_legal_moves(mut b, color)
+    if legal.is_empty() {
+        if is_in_check(b, color) {
+            return if maximizing { -AI_CHECKMATE_SCORE } else { AI_CHECKMATE_SCORE }
+        } else {
+            return 0i64
+        }
+    }
+
+    let ordered = order_moves(legal, b)
+    if maximizing {
+        let max_eval = -AI_INFINITY
+        let cur_alpha = alpha
+        for i in 0u64..ordered.len() {
+            board_make_move(mut b, ordered[i])
+            let ev = minimax(mut b, depth - 1u32, cur_alpha, beta, false, mut stats)
+            let _ = board_undo_move(mut b)
+            if ev > max_eval { max_eval = ev }
+            if ev > cur_alpha { cur_alpha = ev }
+            if beta <= cur_alpha {
+                stats.beta_cutoffs += 1u64
+                break
+            }
+        }
+        max_eval
+    } else {
+        let min_eval = AI_INFINITY
+        let cur_beta = beta
+        for i in 0u64..ordered.len() {
+            board_make_move(mut b, ordered[i])
+            let ev = minimax(mut b, depth - 1u32, alpha, cur_beta, true, mut stats)
+            let _ = board_undo_move(mut b)
+            if ev < min_eval { min_eval = ev }
+            if ev < cur_beta { cur_beta = ev }
+            if cur_beta <= alpha {
+                stats.beta_cutoffs += 1u64
+                break
+            }
+        }
+        min_eval
+    }
+}
+
+pub fn select_best_move(mut b: Board, depth: u32) -> SearchResult needs { std.sys.Clock } {
+    let start_ns = std.sys.Clock.now()
+    let stats = SearchStats { nodes: 0u64, eval_calls: 0u64, beta_cutoffs: 0u64 }
+    let color = b.turn
+    let legal = generate_legal_moves(mut b, color)
+    if legal.is_empty() {
+        return SearchResult {
+            has_move: false,
+            best_move: make_move_val(0u8, 0u8, .Empty, .Empty, false, false),
+            evaluation: 0i64,
+            nodes: 0u64,
+            eval_calls: 0u64,
+            beta_cutoffs: 0u64,
+            time_ms: 0u64,
+        }
+    }
+
+    let ordered = order_moves(legal, b)
+    let maximizing = color == .White
+    let best_score = if maximizing { -AI_INFINITY } else { AI_INFINITY }
+    let best_move = ordered[0u64]
+    let alpha = -AI_INFINITY
+    let beta = AI_INFINITY
+
+    for i in 0u64..ordered.len() {
+        let m = ordered[i]
+        board_make_move(mut b, m)
+        let score = minimax(mut b, depth - 1u32, alpha, beta, !maximizing, mut stats)
+        let _ = board_undo_move(mut b)
+        if maximizing {
+            if score > best_score {
+                best_score = score
+                best_move = m
+            }
+            if score > alpha { alpha = score }
+        } else {
+            if score < best_score {
+                best_score = score
+                best_move = m
+            }
+            if score < beta { beta = score }
+        }
+    }
+
+    let end_ns = std.sys.Clock.now()
+    let elapsed_ms = if end_ns > start_ns { (end_ns - start_ns) / 1000000u64 } else { 0u64 }
+    SearchResult {
+        has_move: true,
+        best_move,
+        evaluation: best_score,
+        nodes: stats.nodes,
+        eval_calls: stats.eval_calls,
+        beta_cutoffs: stats.beta_cutoffs,
+        time_ms: elapsed_ms,
+    }
+}

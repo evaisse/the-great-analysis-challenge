@@ -1,0 +1,280 @@
+namespace chess
+
+pub fn find_king(b: Board, color: Color) -> Option<u8> {
+    for sq in 0u64..64u64 {
+        let p = b.squares[sq]
+        if p.piece_type == .King && p.color == color {
+            return .Some(sq.to_u8())
+        }
+    }
+    .None
+}
+
+pub fn is_square_attacked(b: Board, sq: u8, by_color: Color) -> bool {
+    let r = sq_rank(sq).to_i32()
+    let f = sq_file(sq).to_i32()
+
+    // Pawn attacks.
+    let pawn_src_r = if by_color == .White { r - 1i32 } else { r + 1i32 }
+    if pawn_src_r >= 0i32 && pawn_src_r < 8i32 {
+        if f > 0i32 {
+            let p = b.squares[make_sq(pawn_src_r.to_u8(), (f - 1i32).to_u8()).to_u64()]
+            if p.piece_type == .Pawn && p.color == by_color { return true }
+        }
+        if f < 7i32 {
+            let p = b.squares[make_sq(pawn_src_r.to_u8(), (f + 1i32).to_u8()).to_u64()]
+            if p.piece_type == .Pawn && p.color == by_color { return true }
+        }
+    }
+
+    // Knight attacks.
+    for i in 0u64..8u64 {
+        let nr = r + KNIGHT_DR[i]
+        let nf = f + KNIGHT_DF[i]
+        if nr >= 0i32 && nr < 8i32 && nf >= 0i32 && nf < 8i32 {
+            let p = b.squares[make_sq(nr.to_u8(), nf.to_u8()).to_u64()]
+            if p.piece_type == .Knight && p.color == by_color { return true }
+        }
+    }
+
+    // Diagonal sliders (bishop, queen).
+    for d in 0u64..4u64 {
+        let dr = BISHOP_DR[d]
+        let df = BISHOP_DF[d]
+        loop (nr: i32 = r + dr, nf: i32 = f + df) {
+            if nr < 0i32 || nr >= 8i32 || nf < 0i32 || nf >= 8i32 { break }
+            let p = b.squares[make_sq(nr.to_u8(), nf.to_u8()).to_u64()]
+            if !is_empty(p) {
+                if p.color == by_color && (p.piece_type == .Bishop || p.piece_type == .Queen) {
+                    return true
+                }
+                break
+            }
+            continue(nr + dr, nf + df)
+        }
+    }
+
+    // Orthogonal sliders (rook, queen).
+    for d in 0u64..4u64 {
+        let dr = ROOK_DR[d]
+        let df = ROOK_DF[d]
+        loop (nr: i32 = r + dr, nf: i32 = f + df) {
+            if nr < 0i32 || nr >= 8i32 || nf < 0i32 || nf >= 8i32 { break }
+            let p = b.squares[make_sq(nr.to_u8(), nf.to_u8()).to_u64()]
+            if !is_empty(p) {
+                if p.color == by_color && (p.piece_type == .Rook || p.piece_type == .Queen) {
+                    return true
+                }
+                break
+            }
+            continue(nr + dr, nf + df)
+        }
+    }
+
+    // King attacks.
+    for i in 0u64..8u64 {
+        let nr = r + KING_DR[i]
+        let nf = f + KING_DF[i]
+        if nr >= 0i32 && nr < 8i32 && nf >= 0i32 && nf < 8i32 {
+            let p = b.squares[make_sq(nr.to_u8(), nf.to_u8()).to_u64()]
+            if p.piece_type == .King && p.color == by_color { return true }
+        }
+    }
+
+    false
+}
+
+pub fn is_in_check(b: Board, color: Color) -> bool {
+    let .Some(king_sq) = find_king(b, color) else { return false }
+    is_square_attacked(b, king_sq, color_opposite(color))
+}
+
+priv fn push_pawn_move_or_promos(mut moves: Vec<Move>, from_sq: u8, to_sq: u8, captured: PieceType, is_promo: bool) {
+    if is_promo {
+        moves.push(make_move_val(from_sq, to_sq, .Queen, captured, false, false))
+        moves.push(make_move_val(from_sq, to_sq, .Rook, captured, false, false))
+        moves.push(make_move_val(from_sq, to_sq, .Bishop, captured, false, false))
+        moves.push(make_move_val(from_sq, to_sq, .Knight, captured, false, false))
+    } else {
+        moves.push(make_move_val(from_sq, to_sq, .Empty, captured, false, false))
+    }
+}
+
+priv fn gen_pawn_moves(b: Board, sq: u8, color: Color, mut moves: Vec<Move>) {
+    let r = sq_rank(sq).to_i32()
+    let f = sq_file(sq).to_i32()
+    let dir = if color == .White { 1i32 } else { -1i32 }
+    let start_rank = if color == .White { 1i32 } else { 6i32 }
+    let promo_rank = if color == .White { 7i32 } else { 0i32 }
+    let opp = color_opposite(color)
+
+    let r1 = r + dir
+    if r1 >= 0i32 && r1 < 8i32 {
+        let to1 = make_sq(r1.to_u8(), f.to_u8())
+        if is_empty(b.squares[to1.to_u64()]) {
+            push_pawn_move_or_promos(mut moves, sq, to1, .Empty, r1 == promo_rank)
+            if r == start_rank {
+                let r2 = r + dir * 2i32
+                let to2 = make_sq(r2.to_u8(), f.to_u8())
+                if is_empty(b.squares[to2.to_u64()]) {
+                    moves.push(make_move_val(sq, to2, .Empty, .Empty, false, false))
+                }
+            }
+        }
+
+        // Captures (including en passant).
+        for df_idx in 0u64..2u64 {
+            let nf = if df_idx == 0u64 { f - 1i32 } else { f + 1i32 }
+            if nf >= 0i32 && nf < 8i32 {
+                let cap_sq = make_sq(r1.to_u8(), nf.to_u8())
+                let target = b.squares[cap_sq.to_u64()]
+                if !is_empty(target) && target.color == opp {
+                    push_pawn_move_or_promos(mut moves, sq, cap_sq, target.piece_type, r1 == promo_rank)
+                } else if b.has_en_passant && cap_sq == b.en_passant {
+                    moves.push(make_move_val(sq, cap_sq, .Empty, .Pawn, true, false))
+                }
+            }
+        }
+    }
+}
+
+priv fn gen_leaper_moves(
+    b: Board,
+    sq: u8,
+    color: Color,
+    dr_tab: [i32; 8],
+    df_tab: [i32; 8],
+    mut moves: Vec<Move>,
+) {
+    let r = sq_rank(sq).to_i32()
+    let f = sq_file(sq).to_i32()
+    let opp = color_opposite(color)
+    for i in 0u64..8u64 {
+        let nr = r + dr_tab[i]
+        let nf = f + df_tab[i]
+        if nr >= 0i32 && nr < 8i32 && nf >= 0i32 && nf < 8i32 {
+            let to_sq = make_sq(nr.to_u8(), nf.to_u8())
+            let target = b.squares[to_sq.to_u64()]
+            if is_empty(target) {
+                moves.push(make_move_val(sq, to_sq, .Empty, .Empty, false, false))
+            } else if target.color == opp {
+                moves.push(make_move_val(sq, to_sq, .Empty, target.piece_type, false, false))
+            }
+        }
+    }
+}
+
+priv fn gen_slider_moves(
+    b: Board,
+    sq: u8,
+    color: Color,
+    dr_tab: [i32; 4],
+    df_tab: [i32; 4],
+    mut moves: Vec<Move>,
+) {
+    let r = sq_rank(sq).to_i32()
+    let f = sq_file(sq).to_i32()
+    let opp = color_opposite(color)
+    for d in 0u64..4u64 {
+        let dr = dr_tab[d]
+        let df = df_tab[d]
+        loop (nr: i32 = r + dr, nf: i32 = f + df) {
+            if nr < 0i32 || nr >= 8i32 || nf < 0i32 || nf >= 8i32 { break }
+            let to_sq = make_sq(nr.to_u8(), nf.to_u8())
+            let target = b.squares[to_sq.to_u64()]
+            if is_empty(target) {
+                moves.push(make_move_val(sq, to_sq, .Empty, .Empty, false, false))
+            } else {
+                if target.color == opp {
+                    moves.push(make_move_val(sq, to_sq, .Empty, target.piece_type, false, false))
+                }
+                break
+            }
+            continue(nr + dr, nf + df)
+        }
+    }
+}
+
+priv fn gen_castling_moves(b: Board, color: Color, mut moves: Vec<Move>) {
+    let opp = color_opposite(color)
+    if color == .White {
+        let k = b.squares[4u64]
+        if k.piece_type != .King || k.color != .White { return }
+        if is_square_attacked(b, 4u8, opp) { return }
+        if b.castling.white_kingside {
+            let rk = b.squares[7u64]
+            if rk.piece_type == .Rook && rk.color == .White
+                && is_empty(b.squares[5u64]) && is_empty(b.squares[6u64])
+                && !is_square_attacked(b, 5u8, opp) && !is_square_attacked(b, 6u8, opp) {
+                moves.push(make_move_val(4u8, 6u8, .Empty, .Empty, false, true))
+            }
+        }
+        if b.castling.white_queenside {
+            let rk = b.squares[0u64]
+            if rk.piece_type == .Rook && rk.color == .White
+                && is_empty(b.squares[1u64]) && is_empty(b.squares[2u64]) && is_empty(b.squares[3u64])
+                && !is_square_attacked(b, 3u8, opp) && !is_square_attacked(b, 2u8, opp) {
+                moves.push(make_move_val(4u8, 2u8, .Empty, .Empty, false, true))
+            }
+        }
+    } else {
+        let k = b.squares[60u64]
+        if k.piece_type != .King || k.color != .Black { return }
+        if is_square_attacked(b, 60u8, opp) { return }
+        if b.castling.black_kingside {
+            let rk = b.squares[63u64]
+            if rk.piece_type == .Rook && rk.color == .Black
+                && is_empty(b.squares[61u64]) && is_empty(b.squares[62u64])
+                && !is_square_attacked(b, 61u8, opp) && !is_square_attacked(b, 62u8, opp) {
+                moves.push(make_move_val(60u8, 62u8, .Empty, .Empty, false, true))
+            }
+        }
+        if b.castling.black_queenside {
+            let rk = b.squares[56u64]
+            if rk.piece_type == .Rook && rk.color == .Black
+                && is_empty(b.squares[57u64]) && is_empty(b.squares[58u64]) && is_empty(b.squares[59u64])
+                && !is_square_attacked(b, 59u8, opp) && !is_square_attacked(b, 58u8, opp) {
+                moves.push(make_move_val(60u8, 58u8, .Empty, .Empty, false, true))
+            }
+        }
+    }
+}
+
+pub fn generate_pseudo_legal_moves(b: Board, color: Color) -> Vec<Move> {
+    let moves: Vec<Move> = Vec.with_capacity(48u64)
+    for sq in 0u64..64u64 {
+        let p = b.squares[sq]
+        if is_empty(p) || p.color != color { continue }
+        let sq8 = sq.to_u8()
+        match p.piece_type {
+            .Pawn => gen_pawn_moves(b, sq8, color, mut moves),
+            .Knight => gen_leaper_moves(b, sq8, color, KNIGHT_DR, KNIGHT_DF, mut moves),
+            .Bishop => gen_slider_moves(b, sq8, color, BISHOP_DR, BISHOP_DF, mut moves),
+            .Rook => gen_slider_moves(b, sq8, color, ROOK_DR, ROOK_DF, mut moves),
+            .Queen => {
+                gen_slider_moves(b, sq8, color, BISHOP_DR, BISHOP_DF, mut moves)
+                gen_slider_moves(b, sq8, color, ROOK_DR, ROOK_DF, mut moves)
+            },
+            .King => {
+                gen_leaper_moves(b, sq8, color, KING_DR, KING_DF, mut moves)
+                gen_castling_moves(b, color, mut moves)
+            },
+            .Empty => {},
+        }
+    }
+    moves
+}
+
+pub fn generate_legal_moves(mut b: Board, color: Color) -> Vec<Move> {
+    let pseudo = generate_pseudo_legal_moves(b, color)
+    let legal: Vec<Move> = Vec.with_capacity(pseudo.len())
+    for i in 0u64..pseudo.len() {
+        let m = pseudo[i]
+        board_make_move(mut b, m)
+        if !is_in_check(b, color) {
+            legal.push(m)
+        }
+        let _ = board_undo_move(mut b)
+    }
+    legal
+}

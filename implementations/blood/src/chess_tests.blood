@@ -1,0 +1,201 @@
+namespace chess
+
+priv fn apply_uci_move(mut b: Board, move_str: str) -> bool {
+    let .Some(m) = find_matching_legal_move(mut b, move_str) else { return false }
+    board_make_move(mut b, m)
+    true
+}
+
+test "starting FEN round trip and legal move count" {
+    let b = board_new()
+    assert export_fen(b) == "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    assert generate_legal_moves(mut b, .White).len() == 20u64
+}
+
+test "move and undo restore FEN and Zobrist hash" {
+    let b = board_new()
+    let start_fen = export_fen(b)
+    let start_hash = b.zobrist_hash
+    assert apply_uci_move(mut b, "e2e4")
+    assert b.zobrist_hash != start_hash
+    assert board_undo_move(mut b)
+    assert export_fen(b) == start_fen
+    assert b.zobrist_hash == start_hash
+    assert b.zobrist_hash == compute_zobrist_hash(b)
+}
+
+test "castling kingside and queenside" {
+    let b = board_new()
+    parse_fen(mut b, "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")?
+    assert apply_uci_move(mut b, "e1g1")
+    assert export_fen(b) == "r3k2r/8/8/8/8/8/8/R4RK1 b kq - 1 1"
+    assert board_undo_move(mut b)
+    assert apply_uci_move(mut b, "e1c1")
+    assert export_fen(b) == "r3k2r/8/8/8/8/8/8/2KR3R b kq - 1 1"
+}
+
+test "castling blocked when passing through check" {
+    let b = board_new()
+    parse_fen(mut b, "4r3/8/8/8/8/8/8/R3K2R w KQ - 0 1")?
+    assert !apply_uci_move(mut b, "e1g1")
+    assert !apply_uci_move(mut b, "e1c1")
+}
+
+test "en passant capture" {
+    let b = board_new()
+    parse_fen(mut b, "rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3")?
+    assert apply_uci_move(mut b, "e5f6")
+    assert export_fen(b) == "rnbqkbnr/ppp1p1pp/5P2/3p4/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3"
+}
+
+test "promotion default queen and explicit underpromotion" {
+    let b = board_new()
+    parse_fen(mut b, "8/P7/8/8/8/8/8/8 w - - 0 1")?
+    assert apply_uci_move(mut b, "a7a8")
+    assert export_fen(b) == "Q7/8/8/8/8/8/8/8 b - - 0 1"
+    assert board_undo_move(mut b)
+    assert apply_uci_move(mut b, "a7a8n")
+    assert export_fen(b) == "N7/8/8/8/8/8/8/8 b - - 0 1"
+}
+
+test "checkmate and stalemate detection" {
+    let b = board_new()
+    assert apply_uci_move(mut b, "f2f3")
+    assert apply_uci_move(mut b, "e7e5")
+    assert apply_uci_move(mut b, "g2g4")
+    assert apply_uci_move(mut b, "d8h4")
+    assert is_in_check(b, .White)
+    assert generate_legal_moves(mut b, .White).is_empty()
+
+    parse_fen(mut b, "7k/5Q2/8/8/8/8/8/7K w - - 0 1")?
+    assert apply_uci_move(mut b, "f7g6")
+    assert !is_in_check(b, .Black)
+    assert generate_legal_moves(mut b, .Black).is_empty()
+}
+
+test "draw by threefold repetition and fifty move rule" {
+    let b = board_new()
+    assert repetition_count(b) == 1u64
+    assert apply_uci_move(mut b, "g1f3")
+    assert apply_uci_move(mut b, "g8f6")
+    assert apply_uci_move(mut b, "f3g1")
+    assert apply_uci_move(mut b, "f6g8")
+    assert repetition_count(b) == 2u64
+    assert apply_uci_move(mut b, "g1f3")
+    assert apply_uci_move(mut b, "g8f6")
+    assert apply_uci_move(mut b, "f3g1")
+    assert apply_uci_move(mut b, "f6g8")
+    assert repetition_count(b) == 3u64
+    assert is_draw_by_repetition(b)
+
+    parse_fen(mut b, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 99 1")?
+    assert apply_uci_move(mut b, "g1f3")
+    assert is_draw_by_fifty_moves(b)
+}
+
+test "perft starting position depths 1 to 3" {
+    let b = board_new()
+    assert perft(mut b, 1u32) == 20u64
+    assert perft(mut b, 2u32) == 400u64
+    assert perft(mut b, 3u32) == 8902u64
+}
+
+test "perft kiwipete depths 1 and 2" {
+    let b = board_new()
+    parse_fen(mut b, "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1")?
+    assert perft(mut b, 1u32) == 6u64
+    parse_fen(mut b, "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")?
+    assert perft(mut b, 1u32) == 48u64
+    assert perft(mut b, 2u32) == 2039u64
+}
+
+test "AI critical compliance tests" {
+    provide { std.sys.Clock.Fixed } {
+        let b = board_new()
+        parse_fen(mut b, "rnbqkbnr/pppp1ppp/8/4p3/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2")?
+        let r1 = select_best_move(mut b, 2u32)
+        assert r1.has_move
+        assert move_to_algebraic(r1.best_move) == "d4e5"
+
+        parse_fen(mut b, "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1")?
+        let r2 = select_best_move(mut b, 2u32)
+        assert r2.has_move
+        assert move_to_algebraic(r2.best_move) == "a1a8"
+        assert r2.evaluation == 100000i64
+
+        parse_fen(mut b, "4k3/P7/8/8/8/8/8/4K3 w - - 0 1")?
+        let r3 = select_best_move(mut b, 2u32)
+        assert r3.has_move
+        assert move_to_algebraic(r3.best_move) == "a7a8q"
+    }
+}
+
+test "Chess960 Scharnagl invariants" {
+    let std_rank = chess960_back_rank(518u64)
+    assert std_rank[0u64] == .Rook
+    assert std_rank[1u64] == .Knight
+    assert std_rank[2u64] == .Bishop
+    assert std_rank[3u64] == .Queen
+    assert std_rank[4u64] == .King
+    assert std_rank[5u64] == .Bishop
+    assert std_rank[6u64] == .Knight
+    assert std_rank[7u64] == .Rook
+
+    for id in [0u64, 7u64, 518u64, 959u64] {
+        let rank = chess960_back_rank(id)
+        let b1 = 0u64
+        let b2 = 0u64
+        let b_found = 0u64
+        let r1 = 0u64
+        let r2 = 0u64
+        let r_found = 0u64
+        let k = 0u64
+        for f in 0u64..8u64 {
+            if rank[f] == .Bishop {
+                if b_found == 0u64 { b1 = f } else { b2 = f }
+                b_found += 1u64
+            } else if rank[f] == .Rook {
+                if r_found == 0u64 { r1 = f } else { r2 = f }
+                r_found += 1u64
+            } else if rank[f] == .King {
+                k = f
+            }
+        }
+        assert (b1 % 2u64) != (b2 % 2u64)
+        assert r1 < k && k < r2
+    }
+}
+
+test "REPL end-to-end with mocked effects" {
+    provide { std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.MemFs } {
+        std.sys.write_text("/opening.book", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 -> e2e4 10\nrnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 -> d2d4 5\n")?
+        std.sys.write_text("/var.pgn", "[Event \"Var\"]\n[Result \"*\"]\n\n1. e4 e5 ({sideline} 1... c5 {sicilian}) *\n")?
+        let eng = engine_new()
+        let _ = process_command(mut eng, "new")?
+        let _ = process_command(mut eng, "pgn load /var.pgn")?
+        let _ = process_command(mut eng, "pgn variation enter")?
+        let _ = process_command(mut eng, "pgn moves")?
+        let _ = process_command(mut eng, "pgn comment \"counterplay\"")?
+        let _ = process_command(mut eng, "pgn show")?
+        let _ = process_command(mut eng, "pgn variation exit")?
+        let _ = process_command(mut eng, "book load /opening.book")?
+        let _ = process_command(mut eng, "ai 1")?
+        let _ = process_command(mut eng, "book stats")?
+        let _ = process_command(mut eng, "trace on")?
+        let _ = process_command(mut eng, "trace level debug")?
+        let _ = process_command(mut eng, "trace export /t.json")?
+        let _ = process_command(mut eng, "trace chrome /c.json")?
+        let _ = process_command(mut eng, "concurrency quick")?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("PGN: variation depth=1; moves=1")
+        assert out.contains("PGN: moves c5")
+        assert out.contains("{sideline} 1... c5 {sicilian} {counterplay}")
+        assert out.contains("AI: e2e4 (book)")
+        assert out.contains("hits=1; played=1")
+        assert out.contains("TRACE: export=/t.json")
+        assert out.contains("TRACE: chrome=/c.json")
+        assert out.contains("\"profile\":\"quick\"")
+        assert std.sys.Fs.read_text("/t.json")?.contains("\"format\":\"tgac.trace.v1\"")
+        assert std.sys.Fs.read_text("/c.json")?.contains("\"format\":\"tgac.chrome_trace.v1\"")
+    }
+}

@@ -1,0 +1,161 @@
+namespace chess
+
+pub struct FenError {
+    message: str,
+}
+
+pub fn parse_fen(mut b: Board, fen_str: str) fails { FenError } {
+    let trimmed = fen_str.trim()
+    if trimmed.is_empty() {
+        fail FenError { message: "ERROR: Invalid FEN string" }
+    }
+    let parts = std.text.split_whitespace(trimmed)
+    if parts.len() < 4u64 || parts.len() > 6u64 {
+        fail FenError { message: "ERROR: Invalid FEN string" }
+    }
+
+    let placement = parts[0u64]
+    let ranks = placement.split("/")
+    if ranks.len() != 8u64 {
+        fail FenError { message: "ERROR: Invalid FEN string" }
+    }
+
+    let new_squares: [Piece; 64] = [empty_piece(); 64]
+    for idx in 0u64..8u64 {
+        let rank_str = ranks[idx]
+        let rank = 7u8 - idx.to_u8()
+        let file = 0u64
+        for j in 0u64..rank_str.len() {
+            let ch = rank_str.byte(j)
+            if ch >= '1' && ch <= '8' {
+                file += (ch - '0').to_u64()
+            } else {
+                let .Some(piece) = piece_from_fen_byte(ch) else {
+                    fail FenError { message: "ERROR: Invalid FEN string" }
+                }
+                if file >= 8u64 {
+                    fail FenError { message: "ERROR: Invalid FEN string" }
+                }
+                new_squares[make_sq(rank, file.to_u8()).to_u64()] = piece
+                file += 1u64
+            }
+        }
+        if file != 8u64 {
+            fail FenError { message: "ERROR: Invalid FEN string" }
+        }
+    }
+
+    let turn_str = parts[1u64]
+    let turn: Color = if turn_str == "w" {
+        .White
+    } else if turn_str == "b" {
+        .Black
+    } else {
+        fail FenError { message: "ERROR: Invalid FEN string" }
+    }
+
+    let castling_str = parts[2u64]
+    let castling = castling_none()
+    if castling_str != "-" {
+        for j in 0u64..castling_str.len() {
+            match castling_str.byte(j) {
+                'K' => castling.white_kingside = true,
+                'Q' => castling.white_queenside = true,
+                'k' => castling.black_kingside = true,
+                'q' => castling.black_queenside = true,
+                _ => fail FenError { message: "ERROR: Invalid FEN string" },
+            }
+        }
+    }
+
+    let ep_str = parts[3u64]
+    let has_ep = false
+    let ep_sq = 0u8
+    if ep_str != "-" {
+        let .Some(sq) = algebraic_to_square(ep_str) else {
+            fail FenError { message: "ERROR: Invalid FEN string" }
+        }
+        has_ep = true
+        ep_sq = sq
+    }
+
+    let halfmove = 0u32
+    if parts.len() >= 5u64 {
+        let parsed = try { std.num.parse_u32(parts[4u64])? } catch {
+            _ => fail FenError { message: "ERROR: Invalid FEN string" },
+        }
+        halfmove = parsed
+    }
+
+    let fullmove = 1u32
+    if parts.len() >= 6u64 {
+        let parsed = try { std.num.parse_u32(parts[5u64])? } catch {
+            _ => fail FenError { message: "ERROR: Invalid FEN string" },
+        }
+        if parsed == 0u32 {
+            fail FenError { message: "ERROR: Invalid FEN string" }
+        }
+        fullmove = parsed
+    }
+
+    b.squares = new_squares
+    b.turn = turn
+    b.castling = castling
+    b.en_passant = ep_sq
+    b.has_en_passant = has_ep
+    b.halfmove_clock = halfmove
+    b.fullmove_number = fullmove
+    b.history.clear()
+    b.position_hashes.clear()
+    b.zobrist_hash = compute_zobrist_hash(b)
+}
+
+pub fn export_fen(b: Board) -> str {
+    let buf = std.bytes.Bytes.with_capacity(96u64)
+    for inv in 0u64..8u64 {
+        let rank = 7u8 - inv.to_u8()
+        let empty = 0u64
+        for file in 0u8..8u8 {
+            let p = b.squares[make_sq(rank, file).to_u64()]
+            if is_empty(p) {
+                empty += 1u64
+            } else {
+                if empty > 0u64 {
+                    buf.push_byte('0' + empty.to_u8())
+                    empty = 0u64
+                }
+                buf.push_str(piece_to_char(p))
+            }
+        }
+        if empty > 0u64 {
+            buf.push_byte('0' + empty.to_u8())
+        }
+        if inv < 7u64 {
+            buf.push_byte('/')
+        }
+    }
+
+    buf.push_byte(' ')
+    buf.push_str(if b.turn == .White { "w" } else { "b" })
+    buf.push_byte(' ')
+
+    let has_any = false
+    if b.castling.white_kingside { buf.push_byte('K'); has_any = true }
+    if b.castling.white_queenside { buf.push_byte('Q'); has_any = true }
+    if b.castling.black_kingside { buf.push_byte('k'); has_any = true }
+    if b.castling.black_queenside { buf.push_byte('q'); has_any = true }
+    if !has_any { buf.push_byte('-') }
+
+    buf.push_byte(' ')
+    if b.has_en_passant {
+        push_square_algebraic(mut buf, b.en_passant)
+    } else {
+        buf.push_byte('-')
+    }
+
+    buf.push_byte(' ')
+    buf.push_u64(b.halfmove_clock.to_u64())
+    buf.push_byte(' ')
+    buf.push_u64(b.fullmove_number.to_u64())
+    buf.into_str_lossy()
+}

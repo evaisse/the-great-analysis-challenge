@@ -1,0 +1,62 @@
+namespace chess
+
+pub struct ZobristKeys {
+    pieces: [u64; 768],
+    side_to_move: u64,
+    castling: [u64; 16],
+    en_passant: [u64; 8],
+}
+
+priv fn splitmix64_next(mut state: u64) -> u64 {
+    state = state.wrapping_add(0x9e3779b97f4a7c15u64)
+    let z = state
+    z = (z ^ (z >> 30u64)).wrapping_mul(0xbf58476d1ce4e5b9u64)
+    z = (z ^ (z >> 27u64)).wrapping_mul(0x94d049bb133111ebu64)
+    z ^ (z >> 31u64)
+}
+
+pub fn zobrist_keys_new() -> ZobristKeys {
+    let state = 0x517cc1b727220a95u64
+    let pieces: [u64; 768] = [0u64; 768]
+    for i in 0u64..768u64 {
+        pieces[i] = splitmix64_next(mut state)
+    }
+    let side_to_move = splitmix64_next(mut state)
+    let castling: [u64; 16] = [0u64; 16]
+    for i in 0u64..16u64 {
+        castling[i] = splitmix64_next(mut state)
+    }
+    let en_passant: [u64; 8] = [0u64; 8]
+    for i in 0u64..8u64 {
+        en_passant[i] = splitmix64_next(mut state)
+    }
+    ZobristKeys { pieces, side_to_move, castling, en_passant }
+}
+
+pub fn zobrist_piece_key(keys: ZobristKeys, p: Piece, sq: u8) -> u64 {
+    keys.pieces[piece_zobrist_index(p) * 64u64 + sq.to_u64()]
+}
+
+pub fn compute_zobrist_hash(b: Board) -> u64 {
+    let h = 0u64
+    for sq in 0u64..64u64 {
+        let p = b.squares[sq]
+        if !is_empty(p) {
+            h ^= zobrist_piece_key(b.keys, p, sq.to_u8())
+        }
+    }
+    if b.turn == .Black {
+        h ^= b.keys.side_to_move
+    }
+    h ^= b.keys.castling[castling_index(b.castling)]
+    if b.has_en_passant {
+        h ^= b.keys.en_passant[sq_file(b.en_passant).to_u64()]
+    }
+    h
+}
+
+pub fn format_hex64(val: u64) -> str {
+    let buf = std.bytes.Bytes.with_capacity(16u64)
+    buf.push_hex(val, 16u64, .Lower)
+    buf.into_str_lossy()
+}

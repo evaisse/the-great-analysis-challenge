@@ -1,0 +1,255 @@
+namespace chess
+
+@derive(Copy, std.Eq)
+pub enum Color {
+    White,
+    Black,
+}
+
+pub fn color_opposite(c: Color) -> Color {
+    match c {
+        .White => .Black,
+        .Black => .White,
+    }
+}
+
+pub fn color_name(c: Color) -> str {
+    match c {
+        .White => "White",
+        .Black => "Black",
+    }
+}
+
+@derive(Copy, std.Eq)
+pub enum PieceType {
+    Empty,
+    Pawn,
+    Knight,
+    Bishop,
+    Rook,
+    Queen,
+    King,
+}
+
+pub fn piece_value(pt: PieceType) -> i64 {
+    match pt {
+        .Empty => 0i64,
+        .Pawn => 100i64,
+        .Knight => 320i64,
+        .Bishop => 330i64,
+        .Rook => 500i64,
+        .Queen => 900i64,
+        .King => 20000i64,
+    }
+}
+
+pub fn piece_type_index(pt: PieceType) -> u64 {
+    match pt {
+        .Empty => 99u64,
+        .Pawn => 0u64,
+        .Knight => 1u64,
+        .Bishop => 2u64,
+        .Rook => 3u64,
+        .Queen => 4u64,
+        .King => 5u64,
+    }
+}
+
+pub fn piece_to_char(p: Piece) -> str {
+    match p.color {
+        .White => match p.piece_type {
+            .Empty => ".",
+            .Pawn => "P",
+            .Knight => "N",
+            .Bishop => "B",
+            .Rook => "R",
+            .Queen => "Q",
+            .King => "K",
+        },
+        .Black => match p.piece_type {
+            .Empty => ".",
+            .Pawn => "p",
+            .Knight => "n",
+            .Bishop => "b",
+            .Rook => "r",
+            .Queen => "q",
+            .King => "k",
+        },
+    }
+}
+
+pub fn promo_char_lower(pt: PieceType) -> str {
+    match pt {
+        .Queen => "q",
+        .Rook => "r",
+        .Bishop => "b",
+        .Knight => "n",
+        _ => "",
+    }
+}
+
+pub fn promo_char_upper(pt: PieceType) -> str {
+    match pt {
+        .Queen => "Q",
+        .Rook => "R",
+        .Bishop => "B",
+        .Knight => "N",
+        _ => "",
+    }
+}
+
+pub fn piece_type_from_byte(b: u8) -> PieceType {
+    match b {
+        'p' | 'P' => .Pawn,
+        'n' | 'N' => .Knight,
+        'b' | 'B' => .Bishop,
+        'r' | 'R' => .Rook,
+        'q' | 'Q' => .Queen,
+        'k' | 'K' => .King,
+        _ => .Empty,
+    }
+}
+
+pub fn piece_from_fen_byte(b: u8) -> Option<Piece> {
+    let pt = piece_type_from_byte(b)
+    if pt == .Empty {
+        .None
+    } else if b >= 'A' && b <= 'Z' {
+        .Some(Piece { piece_type: pt, color: .White })
+    } else if b >= 'a' && b <= 'z' {
+        .Some(Piece { piece_type: pt, color: .Black })
+    } else {
+        .None
+    }
+}
+
+@derive(Copy, std.Eq)
+pub struct Piece {
+    piece_type: PieceType,
+    color: Color,
+}
+
+pub fn empty_piece() -> Piece {
+    Piece { piece_type: .Empty, color: .White }
+}
+
+pub fn make_piece(piece_type: PieceType, color: Color) -> Piece {
+    Piece { piece_type, color }
+}
+
+pub fn is_empty(p: Piece) -> bool {
+    p.piece_type == .Empty
+}
+
+pub fn piece_zobrist_index(p: Piece) -> u64 {
+    let base = match p.color {
+        .White => 0u64,
+        .Black => 6u64,
+    }
+    base + piece_type_index(p.piece_type)
+}
+
+@derive(Copy, std.Eq)
+pub struct CastlingRights {
+    white_kingside: bool,
+    white_queenside: bool,
+    black_kingside: bool,
+    black_queenside: bool,
+}
+
+pub fn castling_all() -> CastlingRights {
+    CastlingRights {
+        white_kingside: true,
+        white_queenside: true,
+        black_kingside: true,
+        black_queenside: true,
+    }
+}
+
+pub fn castling_none() -> CastlingRights {
+    CastlingRights {
+        white_kingside: false,
+        white_queenside: false,
+        black_kingside: false,
+        black_queenside: false,
+    }
+}
+
+pub fn castling_index(cr: CastlingRights) -> u64 {
+    let idx = 0u64
+    if cr.white_kingside { idx |= 1u64 }
+    if cr.white_queenside { idx |= 2u64 }
+    if cr.black_kingside { idx |= 4u64 }
+    if cr.black_queenside { idx |= 8u64 }
+    idx
+}
+
+@derive(Copy, std.Eq)
+pub struct Move {
+    from_sq: u8,
+    to_sq: u8,
+    promotion: PieceType,
+    captured: PieceType,
+    is_en_passant: bool,
+    is_castling: bool,
+}
+
+pub fn make_move_val(
+    from_sq: u8,
+    to_sq: u8,
+    promotion: PieceType,
+    captured: PieceType,
+    is_en_passant: bool,
+    is_castling: bool,
+) -> Move {
+    Move { from_sq, to_sq, promotion, captured, is_en_passant, is_castling }
+}
+
+@derive(Copy, std.Eq)
+pub struct UndoRecord {
+    castling: CastlingRights,
+    en_passant: u8,
+    has_en_passant: bool,
+    halfmove_clock: u32,
+    fullmove_number: u32,
+    zobrist_hash: u64,
+    chess_move: Move,
+    moved_piece: PieceType,
+}
+
+pub fn sq_rank(sq: u8) -> u8 { sq / 8u8 }
+pub fn sq_file(sq: u8) -> u8 { sq % 8u8 }
+pub fn make_sq(rank: u8, file: u8) -> u8 { rank * 8u8 + file }
+
+pub fn algebraic_to_square(s: str) -> Option<u8> {
+    if s.len() != 2u64 { return .None }
+    let f = s.byte(0u64)
+    let r = s.byte(1u64)
+    if f < 'a' || f > 'h' || r < '1' || r > '8' { return .None }
+    .Some(make_sq(r - '1', f - 'a'))
+}
+
+pub fn push_square_algebraic(mut buf: std.bytes.Bytes, sq: u8) {
+    buf.push_byte('a' + sq_file(sq))
+    buf.push_byte('1' + sq_rank(sq))
+}
+
+pub fn square_to_algebraic(sq: u8) -> str {
+    let b = std.bytes.Bytes.with_capacity(2u64)
+    push_square_algebraic(mut b, sq)
+    b.into_str_lossy()
+}
+
+pub fn move_to_algebraic(m: Move) -> str {
+    let b = std.bytes.Bytes.with_capacity(5u64)
+    push_square_algebraic(mut b, m.from_sq)
+    push_square_algebraic(mut b, m.to_sq)
+    if m.promotion != .Empty {
+        b.push_str(promo_char_lower(m.promotion))
+    }
+    b.into_str_lossy()
+}
+
+pub fn abs_diff_u8(a: u8, b: u8) -> u64 {
+    if a >= b { (a - b).to_u64() } else { (b - a).to_u64() }
+}

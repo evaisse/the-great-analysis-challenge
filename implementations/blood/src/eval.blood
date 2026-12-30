@@ -1,0 +1,98 @@
+namespace chess
+
+// Piece-square tables indexed by row * 8 + col where row 0 = rank 1, row 7 = rank 8.
+// Exact values from AI_ALGORITHM_SPEC.md section 2.2 (for White; Black flips vertically with 7 - row).
+
+pub const PAWN_TABLE: [i64; 64] = [
+     0i64,   0i64,   0i64,   0i64,   0i64,   0i64,   0i64,   0i64,
+     5i64,  10i64,  10i64, -20i64, -20i64,  10i64,  10i64,   5i64,
+     5i64,  -5i64, -10i64,   0i64,   0i64, -10i64,  -5i64,   5i64,
+     0i64,   0i64,   0i64,  20i64,  20i64,   0i64,   0i64,   0i64,
+     5i64,   5i64,  10i64,  25i64,  25i64,  10i64,   5i64,   5i64,
+    10i64,  10i64,  20i64,  30i64,  30i64,  20i64,  10i64,  10i64,
+    50i64,  50i64,  50i64,  50i64,  50i64,  50i64,  50i64,  50i64,
+     0i64,   0i64,   0i64,   0i64,   0i64,   0i64,   0i64,   0i64,
+]
+
+pub const KNIGHT_TABLE: [i64; 64] = [
+    -50i64, -40i64, -30i64, -30i64, -30i64, -30i64, -40i64, -50i64,
+    -40i64, -20i64,   0i64,   5i64,   5i64,   0i64, -20i64, -40i64,
+    -30i64,   5i64,  10i64,  15i64,  15i64,  10i64,   5i64, -30i64,
+    -30i64,   0i64,  15i64,  20i64,  20i64,  15i64,   0i64, -30i64,
+    -30i64,   5i64,  15i64,  20i64,  20i64,  15i64,   5i64, -30i64,
+    -30i64,   0i64,  10i64,  15i64,  15i64,  10i64,   0i64, -30i64,
+    -40i64, -20i64,   0i64,   0i64,   0i64,   0i64, -20i64, -40i64,
+    -50i64, -40i64, -30i64, -30i64, -30i64, -30i64, -40i64, -50i64,
+]
+
+pub const BISHOP_TABLE: [i64; 64] = [
+    -20i64, -10i64, -10i64, -10i64, -10i64, -10i64, -10i64, -20i64,
+    -10i64,   5i64,   0i64,   0i64,   0i64,   0i64,   5i64, -10i64,
+    -10i64,  10i64,  10i64,  10i64,  10i64,  10i64,  10i64, -10i64,
+    -10i64,   0i64,  10i64,  10i64,  10i64,  10i64,   0i64, -10i64,
+    -10i64,   5i64,   5i64,  10i64,  10i64,   5i64,   5i64, -10i64,
+    -10i64,   0i64,   5i64,  10i64,  10i64,   5i64,   0i64, -10i64,
+    -10i64,   0i64,   0i64,   0i64,   0i64,   0i64,   0i64, -10i64,
+    -20i64, -10i64, -10i64, -10i64, -10i64, -10i64, -10i64, -20i64,
+]
+
+pub const ROOK_TABLE: [i64; 64] = [
+     0i64,  0i64,  0i64,  5i64,  5i64,  0i64,  0i64,  0i64,
+    -5i64,  0i64,  0i64,  0i64,  0i64,  0i64,  0i64, -5i64,
+    -5i64,  0i64,  0i64,  0i64,  0i64,  0i64,  0i64, -5i64,
+    -5i64,  0i64,  0i64,  0i64,  0i64,  0i64,  0i64, -5i64,
+    -5i64,  0i64,  0i64,  0i64,  0i64,  0i64,  0i64, -5i64,
+    -5i64,  0i64,  0i64,  0i64,  0i64,  0i64,  0i64, -5i64,
+     5i64, 10i64, 10i64, 10i64, 10i64, 10i64, 10i64,  5i64,
+     0i64,  0i64,  0i64,  0i64,  0i64,  0i64,  0i64,  0i64,
+]
+
+pub const QUEEN_TABLE: [i64; 64] = [
+    -20i64, -10i64, -10i64, -5i64, -5i64, -10i64, -10i64, -20i64,
+    -10i64,   0i64,   5i64,  0i64,  0i64,   0i64,   0i64, -10i64,
+    -10i64,   5i64,   5i64,  5i64,  5i64,   5i64,   0i64, -10i64,
+      0i64,   0i64,   5i64,  5i64,  5i64,   5i64,   0i64,  -5i64,
+     -5i64,   0i64,   5i64,  5i64,  5i64,   5i64,   0i64,  -5i64,
+    -10i64,   0i64,   5i64,  5i64,  5i64,   5i64,   0i64, -10i64,
+    -10i64,   0i64,   0i64,  0i64,  0i64,   0i64,   0i64, -10i64,
+    -20i64, -10i64, -10i64, -5i64, -5i64, -10i64, -10i64, -20i64,
+]
+
+pub const KING_TABLE: [i64; 64] = [
+     20i64,  30i64,  10i64,   0i64,   0i64,  10i64,  30i64,  20i64,
+     20i64,  20i64,   0i64,   0i64,   0i64,   0i64,  20i64,  20i64,
+    -10i64, -20i64, -20i64, -20i64, -20i64, -20i64, -20i64, -10i64,
+    -20i64, -30i64, -30i64, -40i64, -40i64, -30i64, -30i64, -20i64,
+    -30i64, -40i64, -40i64, -50i64, -50i64, -40i64, -40i64, -30i64,
+    -30i64, -40i64, -40i64, -50i64, -50i64, -40i64, -40i64, -30i64,
+    -30i64, -40i64, -40i64, -50i64, -50i64, -40i64, -40i64, -30i64,
+    -30i64, -40i64, -40i64, -50i64, -50i64, -40i64, -40i64, -30i64,
+]
+
+pub fn evaluate(b: Board) -> i64 {
+    let score = 0i64
+    for sq in 0u64..64u64 {
+        let p = b.squares[sq]
+        if is_empty(p) { continue }
+        let row = sq / 8u64
+        let col = sq % 8u64
+        let eval_row = if p.color == .White { row } else { 7u64 - row }
+        let idx = eval_row * 8u64 + col
+        let pos_bonus = match p.piece_type {
+            .Pawn => PAWN_TABLE[idx],
+            .Knight => KNIGHT_TABLE[idx],
+            .Bishop => BISHOP_TABLE[idx],
+            .Rook => ROOK_TABLE[idx],
+            .Queen => QUEEN_TABLE[idx],
+            .King => KING_TABLE[idx],
+            .Empty => 0i64,
+        }
+        let total = piece_value(p.piece_type) + pos_bonus
+        if p.color == .White {
+            score += total
+        } else {
+            score -= total
+        }
+    }
+    score
+}

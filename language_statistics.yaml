@@ -15,6 +15,15 @@ metadata:
   update_frequency: "monthly"
 
 languages:
+  blood:
+    emoji: "🩸"
+    website: "https://blood-lang.org/"
+    tiobe_rank: null  # Not in TIOBE top 50
+    tiobe_rating: null
+    github_stars: "20K+"
+    github_repos_approx: 20000
+    description: "Memory-safe systems language with typed effects"
+
   python:
     emoji: "🐍"
     website: "https://www.python.org/"

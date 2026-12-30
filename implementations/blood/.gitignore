@@ -1,0 +1,5 @@
+chess
+chess-*
+.bugit/
+*.out
+*.o
