@@ -1,0 +1,90 @@
+namespace chess
+
+pub struct BookEntry {
+    fen_key: str,
+    move_str: str,
+    weight: u64,
+}
+
+pub struct BookState {
+    enabled: bool,
+    source: Option<str>,
+    entries: Vec<BookEntry>,
+    lookups: u64,
+    hits: u64,
+    played: u64,
+}
+
+pub fn book_new() -> BookState {
+    BookState {
+        enabled: false,
+        source: .None,
+        entries: Vec.new(),
+        lookups: 0u64,
+        hits: 0u64,
+        played: 0u64,
+    }
+}
+
+pub fn book_reset(mut book: BookState) {
+    book.enabled = false
+    book.source = .None
+    book.entries.clear()
+    book.lookups = 0u64
+    book.hits = 0u64
+    book.played = 0u64
+}
+
+pub fn book_load_text(mut book: BookState, source: str, content: str) -> u64 {
+    let parsed: Vec<BookEntry> = Vec.new()
+    for line in content.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") { continue }
+        let pair = try { std.text.split_once(trimmed, "->")? } catch {
+            std.NotFound {} => continue,
+        }
+        let fen_key = pair.before.trim()
+        let rhs_parts = std.text.split_whitespace(pair.after.trim())
+        if fen_key.is_empty() || rhs_parts.is_empty() { continue }
+        let move_str = std.text.ascii_lower_str(rhs_parts[0u64])
+        let weight = if rhs_parts.len() >= 2u64 {
+            std.text.parse_u64(rhs_parts[1u64]) ?? 1u64
+        } else {
+            1u64
+        }
+        parsed.push(BookEntry { fen_key, move_str, weight })
+    }
+    let count = parsed.len()
+    book.entries = parsed
+    book.source = .Some(source.clone())
+    book.enabled = true
+    book.lookups = 0u64
+    book.hits = 0u64
+    book.played = 0u64
+    count
+}
+
+pub fn book_pick_move(mut book: BookState, fen: str) -> Option<str> {
+    if !book.enabled { return .None }
+    book.lookups += 1u64
+    let best_weight = 0u64
+    let best_move: Option<str> = .None
+    for i in 0u64..book.entries.len() {
+        if book.entries.get_view(i) is .Some(e) {
+            if e.fen_key == fen && (best_move.is_none() || e.weight > best_weight) {
+                best_weight = e.weight
+                best_move = .Some(e.move_str.clone())
+            }
+        }
+    }
+    if best_move.is_some() {
+        book.hits += 1u64
+    }
+    best_move
+}
+
+pub fn book_stats_line(book: BookState) -> str {
+    let en = if book.enabled { "true" } else { "false" }
+    let src = book.source.clone() ?? "none"
+    "BOOK: enabled=$en; source=$src; entries=${book.entries.len()}; lookups=${book.lookups}; hits=${book.hits}; played=${book.played}"
+}

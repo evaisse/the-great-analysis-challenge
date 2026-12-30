@@ -19,6 +19,7 @@ import { collectCodeSizeMetricsForImpl } from "./code-size-metrics.ts";
 import { verifyImplementation } from "./verify.ts";
 
 const CUSTOM_EMOJIS: Record<string, string> = {
+  blood: "🩸",
   python: "🐍",
   crystal: "💠",
   dart: "🎯",

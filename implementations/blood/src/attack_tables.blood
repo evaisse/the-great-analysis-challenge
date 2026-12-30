@@ -1,0 +1,23 @@
+namespace chess
+
+pub const KNIGHT_DR: [i32; 8] = [-2i32, -2i32, -1i32, -1i32, 1i32, 1i32, 2i32, 2i32]
+pub const KNIGHT_DF: [i32; 8] = [-1i32, 1i32, -2i32, 2i32, -2i32, 2i32, -1i32, 1i32]
+
+pub const BISHOP_DR: [i32; 4] = [-1i32, -1i32, 1i32, 1i32]
+pub const BISHOP_DF: [i32; 4] = [-1i32, 1i32, -1i32, 1i32]
+
+pub const ROOK_DR: [i32; 4] = [-1i32, 1i32, 0i32, 0i32]
+pub const ROOK_DF: [i32; 4] = [0i32, 0i32, -1i32, 1i32]
+
+pub const KING_DR: [i32; 8] = [-1i32, -1i32, -1i32, 0i32, 0i32, 1i32, 1i32, 1i32]
+pub const KING_DF: [i32; 8] = [-1i32, 0i32, 1i32, -1i32, 1i32, -1i32, 0i32, 1i32]
+
+pub fn manhattan_distance(a: u8, b: u8) -> u64 {
+    abs_diff_u8(sq_rank(a), sq_rank(b)) + abs_diff_u8(sq_file(a), sq_file(b))
+}
+
+pub fn chebyshev_distance(a: u8, b: u8) -> u64 {
+    let dr = abs_diff_u8(sq_rank(a), sq_rank(b))
+    let df = abs_diff_u8(sq_file(a), sq_file(b))
+    if dr > df { dr } else { df }
+}

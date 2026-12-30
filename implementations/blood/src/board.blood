@@ -1,0 +1,287 @@
+namespace chess
+
+pub struct Board {
+    squares: [Piece; 64],
+    turn: Color,
+    castling: CastlingRights,
+    en_passant: u8,
+    has_en_passant: bool,
+    halfmove_clock: u32,
+    fullmove_number: u32,
+    zobrist_hash: u64,
+    history: Vec<UndoRecord>,
+    position_hashes: Vec<u64>,
+    keys: ZobristKeys,
+}
+
+priv fn setup_standard_squares(mut sqs: [Piece; 64]) {
+    let ep = empty_piece()
+    for i in 0u64..64u64 {
+        sqs[i] = ep
+    }
+    let back: [PieceType; 8] = [.Rook, .Knight, .Bishop, .Queen, .King, .Bishop, .Knight, .Rook]
+    for f in 0u64..8u64 {
+        sqs[f] = make_piece(back[f], .White)
+        sqs[8u64 + f] = make_piece(.Pawn, .White)
+        sqs[48u64 + f] = make_piece(.Pawn, .Black)
+        sqs[56u64 + f] = make_piece(back[f], .Black)
+    }
+}
+
+pub fn board_new() -> Board {
+    let squares: [Piece; 64] = [empty_piece(); 64]
+    setup_standard_squares(mut squares)
+    let keys = zobrist_keys_new()
+    let b = Board {
+        squares,
+        turn: .White,
+        castling: castling_all(),
+        en_passant: 0u8,
+        has_en_passant: false,
+        halfmove_clock: 0u32,
+        fullmove_number: 1u32,
+        zobrist_hash: 0u64,
+        history: Vec.new(),
+        position_hashes: Vec.new(),
+        keys,
+    }
+    b.zobrist_hash = compute_zobrist_hash(b)
+    b
+}
+
+pub fn board_reset(mut b: Board) {
+    setup_standard_squares(mut b.squares)
+    b.turn = .White
+    b.castling = castling_all()
+    b.en_passant = 0u8
+    b.has_en_passant = false
+    b.halfmove_clock = 0u32
+    b.fullmove_number = 1u32
+    b.history.clear()
+    b.position_hashes.clear()
+    b.zobrist_hash = compute_zobrist_hash(b)
+}
+
+pub fn board_get(b: Board, sq: u8) -> Piece {
+    b.squares[sq.to_u64()]
+}
+
+pub fn board_set(mut b: Board, sq: u8, p: Piece) {
+    b.squares[sq.to_u64()] = p
+}
+
+pub fn board_clear_all(mut b: Board) {
+    let ep = empty_piece()
+    for i in 0u64..64u64 {
+        b.squares[i] = ep
+    }
+}
+
+pub fn board_make_move(mut b: Board, m: Move) {
+    let moving = b.squares[m.from_sq.to_u64()]
+    let rec = UndoRecord {
+        castling: b.castling,
+        en_passant: b.en_passant,
+        has_en_passant: b.has_en_passant,
+        halfmove_clock: b.halfmove_clock,
+        fullmove_number: b.fullmove_number,
+        zobrist_hash: b.zobrist_hash,
+        chess_move: m,
+        moved_piece: moving.piece_type,
+    }
+    b.history.push(rec)
+    b.position_hashes.push(b.zobrist_hash)
+
+    let h = b.zobrist_hash
+    h ^= b.keys.castling[castling_index(b.castling)]
+    if b.has_en_passant {
+        h ^= b.keys.en_passant[sq_file(b.en_passant).to_u64()]
+    }
+
+    // Remove moving piece from source.
+    h ^= zobrist_piece_key(b.keys, moving, m.from_sq)
+    b.squares[m.from_sq.to_u64()] = empty_piece()
+
+    // Handle capture.
+    if m.captured != .Empty {
+        let cap_color = color_opposite(moving.color)
+        let cap_piece = make_piece(m.captured, cap_color)
+        if m.is_en_passant {
+            let cap_sq = if moving.color == .White { m.to_sq - 8u8 } else { m.to_sq + 8u8 }
+            h ^= zobrist_piece_key(b.keys, cap_piece, cap_sq)
+            b.squares[cap_sq.to_u64()] = empty_piece()
+        } else {
+            h ^= zobrist_piece_key(b.keys, cap_piece, m.to_sq)
+        }
+        b.halfmove_clock = 0u32
+    } else if moving.piece_type == .Pawn {
+        b.halfmove_clock = 0u32
+    } else {
+        b.halfmove_clock += 1u32
+    }
+
+    // Place moved or promoted piece on destination.
+    let placed_pt = if m.promotion != .Empty { m.promotion } else { moving.piece_type }
+    let placed = make_piece(placed_pt, moving.color)
+    b.squares[m.to_sq.to_u64()] = placed
+    h ^= zobrist_piece_key(b.keys, placed, m.to_sq)
+
+    // Handle castling rook movement.
+    if m.is_castling {
+        let rook = make_piece(.Rook, moving.color)
+        if m.to_sq == 6u8 {
+            h ^= zobrist_piece_key(b.keys, rook, 7u8)
+            h ^= zobrist_piece_key(b.keys, rook, 5u8)
+            b.squares[7u64] = empty_piece()
+            b.squares[5u64] = rook
+        } else if m.to_sq == 2u8 {
+            h ^= zobrist_piece_key(b.keys, rook, 0u8)
+            h ^= zobrist_piece_key(b.keys, rook, 3u8)
+            b.squares[0u64] = empty_piece()
+            b.squares[3u64] = rook
+        } else if m.to_sq == 62u8 {
+            h ^= zobrist_piece_key(b.keys, rook, 63u8)
+            h ^= zobrist_piece_key(b.keys, rook, 61u8)
+            b.squares[63u64] = empty_piece()
+            b.squares[61u64] = rook
+        } else if m.to_sq == 58u8 {
+            h ^= zobrist_piece_key(b.keys, rook, 56u8)
+            h ^= zobrist_piece_key(b.keys, rook, 59u8)
+            b.squares[56u64] = empty_piece()
+            b.squares[59u64] = rook
+        }
+    }
+
+    // Update castling rights on king/rook move or rook capture on corner.
+    if m.from_sq == 4u8 || m.to_sq == 4u8 {
+        b.castling.white_kingside = false
+        b.castling.white_queenside = false
+    }
+    if m.from_sq == 60u8 || m.to_sq == 60u8 {
+        b.castling.black_kingside = false
+        b.castling.black_queenside = false
+    }
+    if m.from_sq == 0u8 || m.to_sq == 0u8 { b.castling.white_queenside = false }
+    if m.from_sq == 7u8 || m.to_sq == 7u8 { b.castling.white_kingside = false }
+    if m.from_sq == 56u8 || m.to_sq == 56u8 { b.castling.black_queenside = false }
+    if m.from_sq == 63u8 || m.to_sq == 63u8 { b.castling.black_kingside = false }
+
+    // Update en passant square.
+    b.has_en_passant = false
+    b.en_passant = 0u8
+    if moving.piece_type == .Pawn {
+        if moving.color == .White && m.from_sq >= 8u8 && m.from_sq <= 15u8 && m.to_sq == m.from_sq + 16u8 {
+            b.has_en_passant = true
+            b.en_passant = m.from_sq + 8u8
+        } else if moving.color == .Black && m.from_sq >= 48u8 && m.from_sq <= 55u8 && m.from_sq == m.to_sq + 16u8 {
+            b.has_en_passant = true
+            b.en_passant = m.to_sq + 8u8
+        }
+    }
+
+    if b.turn == .Black {
+        b.fullmove_number += 1u32
+    }
+    b.turn = color_opposite(b.turn)
+    h ^= b.keys.side_to_move
+    h ^= b.keys.castling[castling_index(b.castling)]
+    if b.has_en_passant {
+        h ^= b.keys.en_passant[sq_file(b.en_passant).to_u64()]
+    }
+    b.zobrist_hash = h
+}
+
+pub fn board_undo_move(mut b: Board) -> bool {
+    let rec = try { b.history.pop()? } catch { std.NotFound {} => return false }
+    let _ = try { b.position_hashes.pop()? } catch { std.NotFound {} => 0u64 }
+
+    let m = rec.chess_move
+    let prev_turn = color_opposite(b.turn)
+    b.turn = prev_turn
+    b.castling = rec.castling
+    b.en_passant = rec.en_passant
+    b.has_en_passant = rec.has_en_passant
+    b.halfmove_clock = rec.halfmove_clock
+    b.fullmove_number = rec.fullmove_number
+    b.zobrist_hash = rec.zobrist_hash
+
+    // Restore moved piece at origin.
+    b.squares[m.from_sq.to_u64()] = make_piece(rec.moved_piece, prev_turn)
+
+    // Restore destination and captured piece.
+    if m.is_en_passant {
+        b.squares[m.to_sq.to_u64()] = empty_piece()
+        let cap_sq = if prev_turn == .White { m.to_sq - 8u8 } else { m.to_sq + 8u8 }
+        b.squares[cap_sq.to_u64()] = make_piece(.Pawn, color_opposite(prev_turn))
+    } else if m.captured != .Empty {
+        b.squares[m.to_sq.to_u64()] = make_piece(m.captured, color_opposite(prev_turn))
+    } else {
+        b.squares[m.to_sq.to_u64()] = empty_piece()
+    }
+
+    // Restore castling rook.
+    if m.is_castling {
+        let rook = make_piece(.Rook, prev_turn)
+        if m.to_sq == 6u8 {
+            b.squares[5u64] = empty_piece()
+            b.squares[7u64] = rook
+        } else if m.to_sq == 2u8 {
+            b.squares[3u64] = empty_piece()
+            b.squares[0u64] = rook
+        } else if m.to_sq == 62u8 {
+            b.squares[61u64] = empty_piece()
+            b.squares[63u64] = rook
+        } else if m.to_sq == 58u8 {
+            b.squares[59u64] = empty_piece()
+            b.squares[56u64] = rook
+        }
+    }
+
+    true
+}
+
+pub fn repetition_count(b: Board) -> u64 {
+    let count = 1u64
+    let hist_len = b.position_hashes.len()
+    let limit = b.halfmove_clock.to_u64()
+    let start_idx = if hist_len > limit { hist_len - limit } else { 0u64 }
+    for i in start_idx..hist_len {
+        if b.position_hashes[i] == b.zobrist_hash {
+            count += 1u64
+        }
+    }
+    count
+}
+
+pub fn is_draw_by_repetition(b: Board) -> bool {
+    repetition_count(b) >= 3u64
+}
+
+pub fn is_draw_by_fifty_moves(b: Board) -> bool {
+    b.halfmove_clock >= 100u32
+}
+
+pub fn board_is_draw(b: Board) -> bool {
+    is_draw_by_repetition(b) || is_draw_by_fifty_moves(b)
+}
+
+pub fn render_board(b: Board) -> str {
+    let buf = std.bytes.Bytes.with_capacity(256u64)
+    buf.push_str("  a b c d e f g h\n")
+    for inv in 0u64..8u64 {
+        let rank = 7u8 - inv.to_u8()
+        buf.push_byte('1' + rank)
+        buf.push_byte(' ')
+        for file in 0u8..8u8 {
+            let p = b.squares[make_sq(rank, file).to_u64()]
+            buf.push_str(piece_to_char(p))
+            buf.push_byte(' ')
+        }
+        buf.push_byte('1' + rank)
+        buf.push_byte('\n')
+    }
+    buf.push_str("  a b c d e f g h\n\n")
+    buf.push_str(color_name(b.turn))
+    buf.push_str(" to move")
+    buf.into_str_lossy()
+}

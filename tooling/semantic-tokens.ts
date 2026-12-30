@@ -139,6 +139,7 @@ const COMMON_KEYWORDS = new Set([
 ]);
 
 export const LANG_MAP: Record<string, string> = {
+  blood: "rust",
   rust: "rust",
   go: "go",
   typescript: "typescript",
@@ -164,6 +165,7 @@ export const LANG_MAP: Record<string, string> = {
 };
 
 export const DEFAULT_EXTS_MAP: Record<string, string[]> = {
+  blood: [".blood"],
   rust: [".rs"],
   go: [".go"],
   typescript: [".ts"],

@@ -1,0 +1,14 @@
+namespace chess
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs } {
+    let eng = engine_new()
+    try {
+        run_repl(mut eng)?
+        0u8
+    } catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("chess: I/O error on $path")
+            1u8
+        },
+    }
+}
