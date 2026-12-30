@@ -161,6 +161,7 @@ function helpText(): string {
     "Core commands:",
     "  run-metadata-phase",
     "  error-analysis",
+    "  local-benchmark (see docs/LOCAL_BENCHMARK.md)",
     "  test-harness",
     "  unit-contract",
     "  verify",
@@ -197,6 +198,11 @@ export async function main(argv: string[]): Promise<number> {
   if (!command || command === "--help" || command === "-h" || command === "help") {
     console.log(helpText());
     return 0;
+  }
+
+  if (command === "local-benchmark") {
+    const { benchmark } = await import("./local-benchmark.ts");
+    return benchmark(args);
   }
 
   if (command === "run-metadata-phase") {

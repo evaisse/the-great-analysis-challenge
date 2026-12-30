@@ -11,3 +11,4 @@ implementations/*/chess
 node_modules/
 implementations/gleam/vendor/gleam_stdlib/build/
 implementations/gleam/vendor/gleam_stdlib/manifest.toml
+/reports/local-benchmark/
