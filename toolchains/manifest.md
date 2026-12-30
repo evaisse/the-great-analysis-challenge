@@ -47,13 +47,13 @@ the build context.
 Baseline fbc7a42. Columns show org.chess.version and the local
 docker-images/toolchain/Dockerfile FROM, **not** resolved GHCR versions.
 All except Dart currently reference mutable tgac-<language>-toolchain:latest
-in ghcr.io/evaisse. Dart uses dart:stable directly. A/B targets Linux amd64 and arm64, A targets amd64 only. A dash means neither
+in ghcr.io/evaisse. Dart uses dart:stable directly. A/B targets Linux amd64 and arm64, A-probe marks an explicit amd64-only diagnostic. A dash means neither
 architecture is enabled or certified here. No emulator fallback.
 
 | Engine | Label | Existing recipe | Target | Pilot provenance/license or remaining work |
 |---|---|---|---|---|
 | c | C11 | gcc:14 | A/B | Debian GCC 14 (GPL-3+ with runtime exception for runtime libraries), Make (GPL-3+), glibc (LGPL-2.1+) |
-| crystal | 1.14.0 | crystallang/crystal:latest | A | Debian Crystal (Apache-2.0), LLVM. No matching arm64 package in checked index. Needs trusted native seed compiler there. |
+| crystal | 1.14.0 | crystallang/crystal:latest | A-probe | Build fails at src/ai.cr:83 (Time.instant missing). Debian Crystal (Apache-2.0), LLVM. No matching arm64 package in checked index. Needs trusted native seed compiler there. |
 | dart | 3.0 | dart:stable | - | Resolve SDK within pubspec 3.x, pin Dart bootstrap SDK and VM build dependencies. |
 | elixir | 1.17 | elixir:1.17 | - | Debian 1.18 differs. Pin 1.17 source and verify OTP compatibility with Gleam. |
 | elm | 0.19.1 | node:22-alpine | - | Replace npm elm@0.19.1-5 binary installer with Debian elm-compiler, stage Elm packages and Node 22 offline. |

@@ -10,7 +10,8 @@ import sys
 
 IMAGE = "tgac-common:pilot"
 ROOT = Path("implementations")
-PILOT = ("c", "go", "haskell", "lua", "python", "crystal")
+MANIFEST = Path("toolchains/manifest.md").read_text()
+TARGETS = dict(re.findall(r"^\| (\w+) \| [^|]+ \| [^|]+ \| (A/B|A-probe) \|", MANIFEST, re.M))
 
 
 def require(ok, message):
@@ -36,7 +37,7 @@ def commands(dockerfile):
 
 
 def check():
-    manifest = Path("toolchains/manifest.md").read_text()
+    manifest = MANIFEST
     for pattern in [r"BASE=debian:trixie-slim@sha256:[a-f0-9]{64}",
                     r"GO_SHA256=[a-f0-9]{64}", r"GO_VERSION=\d+\.\d+\.\d+"]:
         require(re.search("^" + pattern + "$", manifest, re.M), pattern)
@@ -52,9 +53,10 @@ def check():
         recipe = path.parent / "docker-images/toolchain/Dockerfile"
         base = re.search(r"^FROM (\S+)", recipe.read_text(), re.M)[1]
         require(f"| {name} | {version} | {base} |" in inventory, f"Inventory drift: {name}")
-    for lang in PILOT:
+    require("A/B" in TARGETS.values(), "Missing pilot targets")
+    for lang in TARGETS:
         commands((ROOT / lang / "Dockerfile").read_text())
-    print(f"{len(files)} inventory entries, {len(PILOT)} phase contracts")
+    print(f"{len(files)} inventory entries, {len(TARGETS)} phase contracts")
 
 
 def smoke(lang):
@@ -96,7 +98,10 @@ if __name__ == "__main__":
     image = subprocess.check_output(["docker", "image", "inspect", IMAGE, "--format",
                                      "{{.Architecture}}"], text=True).strip()
     require(arch in ("amd64", "arm64") and arch == image, "Native image required")
-    enabled = [x for x in PILOT if x != "crystal" or arch == "amd64"]
+    enabled = [name for name, target in TARGETS.items() if target == "A/B"]
+    if requested and arch == "amd64" and TARGETS.get(requested) == "A-probe":
+        print(f"Diagnostic only: {requested} is known to fail", flush=True)
+        enabled.append(requested)
     require(not requested or requested in enabled, f"Supported on {arch}: {enabled}")
     for language in ([requested] if requested else enabled):
         smoke(language)

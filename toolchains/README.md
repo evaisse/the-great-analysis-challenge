@@ -11,6 +11,16 @@ make common-smoke
 docker run --rm --network none tgac-common:pilot cat /opt/toolchains/packages
 ```
 
+The default set is C, Go, Haskell, Lua and Python. On native amd64 these
+completed all four commands and returned 400 nodes. Go reports no test files,
+so its test exit status alone is weak evidence. Native arm64 remains untested.
+On amd64, `make common-smoke DIR=crystal` is a separate **expected failure**
+to reproduce the 1.14.0 API mismatch. No engine has been patched.
+
+Allow room for a ~1.47 GB image plus intermediate stages and compiler tmpfs.
+The Docker vfs driver copies whole layers at container startup, so allow
+several times the final size in free space and avoid parallel builds there.
+
 The smoke runner takes **committed HEAD** (including its Dockerfile), ignoring
 dirty files and local caches. It streams one Git archive into a fresh non-root
 container with read-only root, executable tmpfs volumes for /app (source and
