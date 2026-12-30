@@ -87,6 +87,8 @@ bun run scripts/semantic-tokens/semantic_tokens.mjs --all implementations/ --pre
 
 ## Quick Commands
 
+Opt-in [shared Docker toolchain pilot](toolchains/README.md) (partial coverage).
+
 ```bash
 make list-implementations
 make image DIR=<language>
