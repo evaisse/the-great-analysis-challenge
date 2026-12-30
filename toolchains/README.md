@@ -46,4 +46,37 @@ verified separate caches. Reject missing offline inputs. For future releases
 allow only reviewed toolchain changes on trusted main or a trusted dispatch
 on main to publish native digests under ghcr.io/evaisse/tgac-toolchains.
 Combine them into one OCI index, attach provenance and SBOMs, record immutable
-digests and retain the prior index for rollback. No publisher is included.
+digests and retain the prior index for rollback.
+
+## Build the image with every recipe
+
+```sh
+make common-image-all
+make common-smoke-all
+```
+
+The build discovers every implementation with a Dockerfile and requires its
+`toolchain.sh`. With `DIR` set, Make builds or checks a single recipe for
+diagnosis. Use `bash toolchains/build-full.sh c php` to include multiple
+recipes. For cross-recipe dependencies pass the prerequisite first (for example `javascript typescript`).
+The complete build runs in alphabetical order and records the language list
+in the image. A smoke run for the complete image requires that list to
+match all implementations in the checkout.
+
+A recipe supports three actions. `fetch` runs on the host. It populates
+`TGAC_SOURCES` with verified archives and, when needed, package manifests
+and locks. The `packages` action declares APT packages for one signed
+installation transaction. `install` runs with Docker networking disabled
+and installs staged sources and tools into `TGAC_PREFIX`.
+Install actions can depend on system packages declared by the same recipe.
+`TGAC_ARCH` supplies the native Docker architecture and `TGAC_HELPERS`
+points to the shared checksum and APT functions. During smoke checks
+`TGAC_PREFIX/bin` takes precedence. An optional `env.sh` sets environment
+variables and an optional `prepare.sh` stages cached engine dependencies
+into the disposable application directory.
+
+The separate **Validate and publish shared toolchains** dispatch runs only on
+`main`. On native AMD64 and ARM64 it runs the inventory check, full build and
+full smoke suite. With publication selected, successful native jobs push
+candidate tags. The final job publishes a single `sha-<commit>` OCI index
+after both pass. Use the resulting index digest for benchmarks.

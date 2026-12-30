@@ -404,3 +404,10 @@ common-smoke:
 common-check:
 	@python3 toolchains/pilot.py --check
 	@python3 -m unittest discover -s toolchains
+
+.PHONY: common-image-all common-smoke-all
+common-image-all:
+	@bash toolchains/build-full.sh "$(DIR)"
+
+common-smoke-all:
+	@python3 toolchains/pilot.py --all-image "$(DIR)"

@@ -1,0 +1,68 @@
+name: Validate and publish shared toolchains
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a commit-tagged OCI index to GHCR after native smoke tests
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: amd64
+            runner: ubuntu-24.04
+          - platform: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - run: make common-check common-image-all common-smoke-all
+      - name: Push checked native candidate
+        if: inputs.publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tgac-toolchains"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag tgac-common:all "$image:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$PLATFORM"
+          docker push "$image:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$PLATFORM"
+
+  publish-index:
+    if: github.ref == 'refs/heads/main' && inputs.publish
+    needs: native
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    steps:
+      - name: Publish commit-tagged manifest
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tgac-toolchains"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          resolve() {
+            local reference="$image:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$1"
+            local digest
+            digest=$(docker buildx imagetools inspect "$reference" --format '{{.Manifest.Digest}}')
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s@%s\n' "$image" "$digest"
+          }
+          amd64=$(resolve amd64)
+          arm64=$(resolve arm64)
+          docker buildx imagetools create --tag "$image:sha-$GITHUB_SHA" "$amd64" "$arm64"
+          docker buildx imagetools inspect "$image:sha-$GITHUB_SHA"

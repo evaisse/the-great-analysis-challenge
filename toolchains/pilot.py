@@ -53,13 +53,13 @@ def check():
         recipe = path.parent / "docker-images/toolchain/Dockerfile"
         base = re.search(r"^FROM (\S+)", recipe.read_text(), re.M)[1]
         require(f"| {name} | {version} | {base} |" in inventory, f"Inventory drift: {name}")
+        commands(path.read_text())
+        subprocess.run(["bash", "-n", path.parent / "toolchain.sh"], check=True)
     require("A/B" in TARGETS.values(), "Missing pilot targets")
-    for lang in TARGETS:
-        commands((ROOT / lang / "Dockerfile").read_text())
-    print(f"{len(files)} inventory entries, {len(TARGETS)} phase contracts")
+    print(f"{len(files)} inventory entries, recipes and phase contracts")
 
 
-def smoke(lang):
+def smoke(lang, image=IMAGE):
     path = ROOT / lang
     # Archive and commands come from the same commit, never from host build output.
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -73,6 +73,11 @@ tar -xf -
 exec </dev/null
 mkdir -p "$HOME"
 """
+    if image != IMAGE:
+        prefix = f"/opt/tgac/{lang}"
+        script += f'export TGAC_PREFIX={prefix}\nexport PATH="{prefix}/bin:$PATH"\n'
+        script += f'if [[ -f {prefix}/env.sh ]]; then source {prefix}/env.sh; fi\n'
+        script += f'if [[ -f {prefix}/prepare.sh ]]; then bash {prefix}/prepare.sh; fi\n'
     for phase in ("build", "analyze", "test"):
         script += f'echo "== {lang} {phase} =="\n'
         script += "bash -o pipefail -c " + shlex.quote(phases[phase]) + "\n"
@@ -82,12 +87,17 @@ mkdir -p "$HOME"
     subprocess.run(["docker", "run", "--pull=never", "--rm", "-i", "--network=none",
                     "--read-only", "--tmpfs", "/app:exec,mode=1777",
                     "--tmpfs", "/tmp:exec,mode=1777", "--user", "1000:1000",
-                    "-e", "HOME=/tmp/home", IMAGE, "bash", "-c", script],
+                    "-e", "HOME=/tmp/home", image, "bash", "-c", script],
                    input=archive, check=True)
 
 
 if __name__ == "__main__":
-    requested, = sys.argv[1:]
+    args = sys.argv[1:]
+    full = args[0] == "--all-image"
+    if full:
+        args.pop(0)
+    requested, = args
+    selected_image = os.environ.get("TGAC_IMAGE", "tgac-common:all") if full else IMAGE
     if requested == "--check":
         check()
         sys.exit()
@@ -95,13 +105,26 @@ if __name__ == "__main__":
     daemon = subprocess.check_output(["docker", "info", "--format", "{{.Architecture}}"],
                                      text=True).strip()
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(daemon, daemon)
-    image = subprocess.check_output(["docker", "image", "inspect", IMAGE, "--format",
+    image = subprocess.check_output(["docker", "image", "inspect", selected_image, "--format",
                                      "{{.Architecture}}"], text=True).strip()
     require(arch in ("amd64", "arm64") and arch == image, "Native image required")
     enabled = [name for name, target in TARGETS.items() if target == "A/B"]
     if requested and arch == "amd64" and TARGETS.get(requested) == "A-probe":
         print(f"Diagnostic only: {requested} is known to fail", flush=True)
         enabled.append(requested)
+    if full:
+        expected = sorted(path.parent.name for path in ROOT.glob("*/Dockerfile"))
+        included = subprocess.check_output(
+            ["docker", "image", "inspect", selected_image, "--format",
+             '{{index .Config.Labels "org.chess.toolchains"}}'], text=True).split()
+        enabled = included if requested else expected
+        if not requested:
+            require(sorted(included) == expected, "Full smoke requires every recipe in the image")
     require(not requested or requested in enabled, f"Supported on {arch}: {enabled}")
+    failed = []
     for language in ([requested] if requested else enabled):
-        smoke(language)
+        try:
+            smoke(language, selected_image)
+        except subprocess.CalledProcessError:
+            failed.append(language)
+    require(not failed, f"Failed smoke checks: {', '.join(failed)}")

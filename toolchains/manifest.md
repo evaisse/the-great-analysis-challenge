@@ -2,7 +2,8 @@
 
 ## Inputs and refresh
 
-The shell block below is the build input. Keep package pins here only.
+The shell block below configures the original five-engine pilot and gives the
+base digest used by the complete-image build.
 
 ```sh
 BASE=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
@@ -24,7 +25,7 @@ digest for comparisons. Before release, freeze signed snapshots or lock the
 full closure including build-only packages. Debian package license texts
 are in /usr/share/doc/<package>/copyright.
 
-Only Go needs an extra archive. Debian ships Go 1.24, while the engine image
+Only Go needs an extra archive in the original pilot. Debian ships Go 1.24, while the engine image
 uses 1.23. Check the src entry in the [official release index](https://go.dev/dl/?mode=json&include=all)
 and review both version and SHA-256 before updating the manifest. build.sh
 fetches only dl.google.com/go/go<VERSION>.src.tar.gz over HTTPS, never follows
@@ -74,3 +75,21 @@ architecture is enabled or certified here. No emulator fallback.
 | swift | 5.5 | swift:6.0-jammy | - | Reconcile 6.0, pin prior Swift compiler and matching LLVM/Clang sources. |
 | typescript | 5.0 | oven/bun:1.2.22-alpine | - | Project requests ^5.9.2. Needs Bun as above and offline dependency cache. |
 | zig | latest | ziglings/ziglang:latest | - | Resolve compiler compatible with build.zig, pin bootstrap C/Wasm and LLVM before parity checks. |
+
+## Complete image recipes
+
+Each implementation has a `toolchain.sh` with its exact source, SHA-256,
+package pins and bootstrap notes. The pilot target column above describes the
+original image. The complete build attempts all engines on both architectures.
+
+| Provisioning | Engines and versions |
+|---|---|
+| Signed Debian packages | C with GCC 14, Haskell with GHC 9.6.6, Lua 5.4.7, Python 3.13, Elm 0.19.1 with the Debian Node 20 bridge, Rust/Cargo 1.85.1 |
+| Native source build | Go 1.23.12 with Debian Go 1.24, Elixir 1.17.3 with Debian OTP 27, Gleam 1.3.1 with Debian Rust and locked crates, Nim 2.0.16 with generated C, PHP 8.3.38, Ruby 3.4.13 with locked gems, Julia 1.11.9 with bundled dependencies, Crystal with the upstream seed compiler, Zig with its upstream source bootstrap |
+| Verified SDK/runtime exception | Swift 6.0.3 (Swift release signature), Dart 3.12.2 (Dart archive SHA-256), Kotlin 1.9.10 (JetBrains SHA-256 and Debian JDK 21), Bun 1.2.22 (official npm architecture artifacts) |
+| Project locks | Imba, ReScript and TypeScript use checked npm lock tarballs. ReScript and the Imba esbuild dependency include platform binaries. JavaScript and TypeScript use Bun. |
+
+The SDK exceptions carry the published bootstrap when recreating its source
+dependency graph is still open. Debian package transitive dependencies follow
+signed security updates. Source builds are isolated from the network and all
+smoke phases run with Docker networking disabled.
