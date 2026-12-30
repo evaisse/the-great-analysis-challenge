@@ -86,6 +86,7 @@ bun run scripts/semantic-tokens/semantic_tokens.mjs --all implementations/ --pre
 `complexity_score = Σ(weight × count)`.
 
 ## Quick Commands
+Run a [local Docker benchmark](docs/LOCAL_BENCHMARK.md) with `make benchmark-local`.
 
 ```bash
 make list-implementations

@@ -438,7 +438,7 @@ function shellMissing(stderr: string, shell: string): boolean {
   );
 }
 
-function shouldSkipBuildPhase(metadata: Record<string, unknown>): boolean {
+export function shouldSkipBuildPhase(metadata: Record<string, unknown>): boolean {
   const benchmarkBuild = String(metadata["benchmark.build"] ?? "").trim().toLowerCase();
   if (TRUTHY_VALUES.has(benchmarkBuild) || SKIP_VALUES.has(benchmarkBuild)) {
     return true;

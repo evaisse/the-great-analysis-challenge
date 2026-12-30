@@ -392,3 +392,7 @@ endif
 		--profile $(PROFILE) \
 		--skip-build \
 		--output reports/$(DIR)-concurrency.json
+
+.PHONY: benchmark-local
+benchmark-local:
+	@./workflow local-benchmark $(ARGS)
